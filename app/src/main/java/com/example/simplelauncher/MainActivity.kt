@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
                 onConnectBank = ::connectBank,
             )
         }
-        // Hava durumu için ilk açılışta bir kez konum izni iste.
+        // Ask for location permission once on first launch, for the weather.
         if (savedInstanceState == null && !uiPrefs.getBoolean(KEY_ASKED_LOCATION, false)) {
             requestLocation()
         }
@@ -55,18 +55,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Home tuşuna tekrar basılınca ilk sayfaya dön.
+        // When Home is pressed again, go back to the first page.
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             vm.onHomePressed()
         }
     }
 
-    /** Sistemin kendi silme onayını açar; onaylanınca uygulama gider ve ana ekrandan da kalkar. */
+    /** Opens the system's own uninstall confirmation; once confirmed the app is removed, including from the home screen. */
     private fun uninstall(pkg: String) {
         startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
     }
 
-    /** Yukarıdan inen bildirim panelini açar (EXPAND_STATUS_BAR izni; resmi API olmadığı için yansıma ile). */
+    /** Opens the pull-down notification shade (EXPAND_STATUS_BAR permission; via reflection since there is no public API). */
     @SuppressLint("WrongConstant")
     private fun expandNotifications() {
         runCatching {
@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
         vm.connectBank(slot) { url, redirect -> startActivity(BankAuthActivity.intent(this, slot.name, url, redirect)) }
     }
 
-    /** Konum iznini ister; sistem artık sormuyorsa uygulama ayarlarını açar. */
+    /** Requests location permission; if the system no longer prompts, opens the app settings. */
     private fun requestLocation() {
         val asked = uiPrefs.getBoolean(KEY_ASKED_LOCATION, false)
         if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {

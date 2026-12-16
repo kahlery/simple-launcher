@@ -21,22 +21,22 @@ data class Weather(
     val code: Int,
     val isDay: Boolean,
     val wind: Int,
-    /** Günün en yüksek UV indeksi. */
+    /** The day's highest UV index. */
     val uv: Int,
     val place: String?,
     val fetchedAt: Long,
-    /** Önümüzdeki saatler (hava durumu satırına dokununca gösterilir); eski önbellekte boş. */
+    /** Upcoming hours (shown when the weather row is tapped); empty in older caches. */
     val hourly: List<HourForecast> = emptyList(),
 )
 
-/** Bir saatlik tahmin; [time] saatin başlangıcı (epoch ms). */
+/** A one-hour forecast; [time] is the start of the hour (epoch ms). */
 @Immutable
 data class HourForecast(
     val time: Long,
     val temp: Int,
     val code: Int,
     val isDay: Boolean,
-    /** Yağış olasılığı (%). */
+    /** Precipitation probability (%). */
     val rain: Int,
     val wind: Int,
     val uv: Int,
@@ -45,8 +45,8 @@ data class HourForecast(
 enum class WeatherStatus { Loading, Ok, Failed, NeedsPermission }
 
 /**
- * Verilen konum için Open-Meteo'dan (API anahtarı gerekmez) güncel hava durumunu çeker.
- * Son sonuç saklanır ki ana ekran açılır açılmaz gösterilebilsin.
+ * Fetches the current weather for the given location from Open-Meteo (no API key needed).
+ * The last result is stored so it can be shown as soon as the home screen opens.
  */
 class WeatherRepository(private val context: Context) {
 
@@ -120,7 +120,7 @@ class WeatherRepository(private val context: Context) {
         weather
     }
 
-    /** İçinde bulunulan saatten başlayarak 24 saat. */
+    /** 24 hours, starting from the current hour. */
     private fun parseHourly(h: JSONObject): List<HourForecast> {
         val times = h.getJSONArray("time")
         fun num(name: String, i: Int) = h.optJSONArray(name)?.optDouble(i, 0.0)?.takeIf { !it.isNaN() } ?: 0.0

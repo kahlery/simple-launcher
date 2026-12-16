@@ -16,13 +16,13 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 
-/** Performans tablosundaki dönemler (ay). */
+/** Periods in the performance table (months). */
 val PERF_PERIODS = listOf(1, 3, 6, 12, 24, 36)
 
 /**
- * Bir satır: [values] her dönem için yüzde değişim (veri yoksa null), [price] güncel fiyat.
- * [inflation] satırlarında değer, o dönemdeki birikimli fiyat artışıdır (12 ay = yıllık enflasyon);
- * fiyat yerine verinin ait olduğu ay [asOf] gösterilir.
+ * One row: [values] is the percentage change for each period (null if no data), [price] the current price.
+ * In [inflation] rows the value is the cumulative price increase over that period (12 months = annual inflation);
+ * instead of a price, the month the data belongs to ([asOf]) is shown.
  */
 @Immutable
 data class PerfRow(
@@ -36,32 +36,32 @@ data class PerfRow(
 @Immutable
 data class MarketData(val rows: List<PerfRow>, val fetchedAt: Long)
 
-/** Satırın verisi nereden gelir. */
+/** Where a row's data comes from. */
 sealed interface Source {
-    /** Yahoo Finance günlük kapanışları. */
+    /** Yahoo Finance daily closes. */
     data class Yahoo(val symbol: String) : Source
 
-    /** İki Yahoo serisinin oranı (ör. altın USD / EURUSD = altın EUR). */
+    /** Ratio of two Yahoo series (e.g. gold USD / EURUSD = gold EUR). */
     data class Ratio(val numerator: String, val denominator: String) : Source
 
-    /** Eurostat HICP (aylık endeks). */
+    /** Eurostat HICP (monthly index). */
     data class Eurostat(val geo: String) : Source
 
-    /** FRED serisi (aylık endeks, CSV). */
+    /** FRED series (monthly index, CSV). */
     data class Fred(val series: String) : Source
 }
 
-/** Tablodaki bir satırın tanımı: görünen ad ve verinin kaynağı. */
+/** Definition of a table row: display name and data source. */
 @Immutable
 data class MarketItem(val label: String, val source: Source)
 
-/** Yahoo aramasından bir sonuç ("Ekle" listesi). */
+/** A result from Yahoo search (the "Add" list). */
 @Immutable
 data class SymbolResult(val symbol: String, val name: String, val exchange: String, val type: String)
 
 private typealias Item = MarketItem
 
-/** İlk açılıştaki liste; kullanıcı menüden ekleyip çıkarır. Çıkarılanlar "Ekle" listesinde geri sunulur. */
+/** The list on first launch; the user adds and removes from the menu. Removed ones are offered again in the "Add" list. */
 private val DEFAULT_ITEMS = listOf(
     Item("CNDX", Source.Yahoo("CNDX.L")),
     Item("USIRYY", Source.Fred("CPIAUCNS")),
@@ -72,21 +72,21 @@ private val DEFAULT_ITEMS = listOf(
     Item("EURTRY", Source.Yahoo("EURTRY=X")),
 )
 
-/** Tarihe göre sıralı fiyat/endeks serisi; [latest] en son değer. */
+/** Date-ordered price/index series; [latest] is the most recent value. */
 private class Series(val points: List<Pair<LocalDate, Double>>, val latest: Double, val latestDate: LocalDate) {
-    /** [date] günü ya da öncesindeki son değer. */
+    /** The last value on or before [date]. */
     fun at(date: LocalDate): Double? = points.lastOrNull { !it.first.isAfter(date) }?.second
 }
 
 /**
- * Piyasa ve enflasyon verilerini çekip 1–36 aylık performansları hesaplar. Anahtar gerektirmeyen
- * kaynaklar: Yahoo Finance (fiyatlar), Eurostat (DE/TR HICP), FRED (ABD TÜFE).
+ * Fetches market and inflation data and computes 1–36 month performance. Key-free
+ * sources: Yahoo Finance (prices), Eurostat (DE/TR HICP), FRED (US CPI).
  */
 class MarketRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences("markets", Context.MODE_PRIVATE)
 
-    /** Tabloda gösterilen satırlar, bu sırayla. */
+    /** Rows shown in the table, in this order. */
     fun items(): List<MarketItem> {
         val raw = prefs.getString(KEY_ITEMS, null) ?: return DEFAULT_ITEMS
         return runCatching {
@@ -121,20 +121,20 @@ class MarketRepository(context: Context) {
         prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
     }
 
-    /** Listeden çıkarılmış hazır satırlar (enflasyon, altın, kurlar…); "Ekle"de geri eklenebilir. */
+    /** Built-in rows removed from the list (inflation, gold, FX rates…); they can be re-added under "Add". */
     fun removedDefaults(): List<MarketItem> {
         val shown = items().map { it.label }.toSet()
         return DEFAULT_ITEMS.filterNot { it.label in shown }
     }
 
-    /** Yahoo sembolünü satır yapar; ad sembolün borsa eki olmadan hâli (EIMI.L → EIMI), çakışırsa tam sembol. */
+    /** Turns a Yahoo symbol into a row; the name is the symbol without its exchange suffix (EIMI.L → EIMI), or the full symbol on a clash. */
     fun yahooItem(symbol: String): MarketItem {
         val short = symbol.substringBefore('.').substringBefore('=').ifEmpty { symbol }
         val taken = items().map { it.label }.toSet()
         return MarketItem(if (short in taken) symbol else short, Source.Yahoo(symbol))
     }
 
-    /** Yahoo'da sembol/isim araması (hisse, ETF, fon, döviz, emtia, endeks, kripto). */
+    /** Symbol/name search on Yahoo (stocks, ETFs, funds, currencies, commodities, indices, crypto). */
     suspend fun search(query: String): List<SymbolResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val url = "https://query1.finance.yahoo.com/v1/finance/search?quotesCount=12&newsCount=0&q=" +
@@ -153,8 +153,8 @@ class MarketRepository(context: Context) {
     }
 
     /**
-     * Önbellekteki veriyi satır listesine göre dizer: çıkarılan satırlar düşer, yeni eklenenler
-     * (henüz verisi yoksa) boş satır olarak görünür.
+     * Arranges cached data by the row list: removed rows are dropped, newly added ones
+     * (with no data yet) show as empty rows.
      */
     fun arrange(data: MarketData?): MarketData {
         val rows = data?.rows?.associateBy { it.label }.orEmpty()
@@ -164,7 +164,7 @@ class MarketRepository(context: Context) {
         )
     }
 
-    /** Tek satırı çekip önbellekteki veriye ekler (yeni eklenen satır için tüm tabloyu yeniden çekmemek adına). */
+    /** Fetches a single row and merges it into the cached data (so a newly added row doesn't refetch the whole table). */
     suspend fun fetchOne(item: MarketItem): MarketData = withContext(Dispatchers.IO) {
         val symbols = when (val s = item.source) {
             is Source.Yahoo -> listOf(s.symbol)
@@ -172,7 +172,7 @@ class MarketRepository(context: Context) {
             else -> emptyList()
         }
         val yahoo = symbols.associateWith { runCatching { yahooSeries(it) }.getOrNull() }
-        val row = compute(item, yahoo) ?: error("${item.label} verisi alınamadı")
+        val row = compute(item, yahoo) ?: error("could not fetch ${item.label} data")
         val current = cached() ?: MarketData(emptyList(), System.currentTimeMillis())
         val merged = current.copy(rows = current.rows.filterNot { it.label == row.label } + row)
         prefs.edit().putString(KEY_DATA, toJson(merged).toString()).apply()
@@ -202,8 +202,8 @@ class MarketRepository(context: Context) {
     }
 
     /**
-     * Tüm satırları paralel çeker. Bir kaynak çökerse o satır önbellekteki hâliyle kalır;
-     * hiçbiri gelmezse hata fırlatır.
+     * Fetches all rows in parallel. If a source fails, that row keeps its cached value;
+     * if none arrive, throws an error.
      */
     suspend fun fetch(): MarketData = withContext(Dispatchers.IO) {
         val items = items()
@@ -222,7 +222,7 @@ class MarketRepository(context: Context) {
             yahoo.putAll(loaded)
             items.map { item -> async { item to runCatching { compute(item, yahoo) }.getOrNull() } }.awaitAll()
         }
-        if (fresh.all { it.second == null }) error("piyasa verisi alınamadı")
+        if (fresh.all { it.second == null }) error("could not fetch market data")
         val rows = fresh.map { (item, row) ->
             row ?: old[item.label] ?: PerfRow(item.label, PERF_PERIODS.map { null }, item.source.isInflation)
         }
@@ -261,7 +261,7 @@ class MarketRepository(context: Context) {
         return PerfRow(item.label, values, source.isInflation, price, asOf)
     }
 
-    /** Aylık endekste son ayı N ay öncesiyle karşılaştırır (eksik ay varsa daha önceki ilk ay). */
+    /** Compares the latest month of a monthly index with N months earlier (if a month is missing, the closest earlier one). */
     private fun monthly(index: Map<YearMonth, Double>): List<Double?> {
         if (index.isEmpty()) return PERF_PERIODS.map { null }
         val last = index.keys.max()
@@ -277,7 +277,7 @@ class MarketRepository(context: Context) {
     private fun yahooSeries(symbol: String): Series {
         val url = "https://query1.finance.yahoo.com/v8/finance/chart/" +
             java.net.URLEncoder.encode(symbol, "UTF-8") + "?range=5y&interval=1d"
-        // Yahoo, Android'in varsayılan kimliğine "Too Many Requests" döner; tarayıcı gibi görünmek gerekir.
+        // Yahoo returns "Too Many Requests" to Android's default user agent; we need to look like a browser.
         val result = JSONObject(get(url, userAgent = "Mozilla/5.0")).getJSONObject("chart").getJSONArray("result").getJSONObject(0)
         val stamps = result.getJSONArray("timestamp")
         val closes = result.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).getJSONArray("close")
@@ -319,14 +319,14 @@ class MarketRepository(context: Context) {
         for (line in csv.lineSequence().drop(1)) {
             val parts = line.split(",")
             if (parts.size < 2) continue
-            // Yayınlanmayan aylar boş gelir (ör. Ekim 2025); atlanır.
+            // Unpublished months come back empty (e.g. October 2025); they are skipped.
             val value = parts[1].trim().toDoubleOrNull() ?: continue
             result[YearMonth.from(LocalDate.parse(parts[0].trim()))] = value
         }
         return result
     }
 
-    /** FRED (Akamai) ise "Mozilla/5.0" kimliğini engelliyor; varsayılan kimlik orada çalışır. */
+    /** FRED (Akamai), on the other hand, blocks the "Mozilla/5.0" user agent; the default one works there. */
     private fun get(url: String, userAgent: String? = null): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {

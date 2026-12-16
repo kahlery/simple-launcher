@@ -27,12 +27,12 @@ import java.util.UUID
 @Immutable
 data class Money(val amount: String, val currency: String)
 
-/** Bakiye eşiğe göre hangi renkte gösterilir. */
+/** Which color a balance is shown in, based on thresholds. */
 enum class BalanceLevel { Red, Yellow, Green }
 
 /**
- * Bir bankadaki bir para biriminin eşikleri; boş olan kapalıdır. Bakiye [red] altındaysa kırmızı,
- * değilse [yellow] altındaysa sarı, değilse [green] ve üstündeyse yeşil gösterilir.
+ * Thresholds for one currency at one bank; empty ones are disabled. A balance below [red] is shown red,
+ * otherwise below [yellow] yellow, otherwise at or above [green] green.
  */
 @Immutable
 data class Thresholds(val red: BigDecimal? = null, val yellow: BigDecimal? = null, val green: BigDecimal? = null) {
@@ -49,7 +49,7 @@ data class Thresholds(val red: BigDecimal? = null, val yellow: BigDecimal? = nul
     val isEmpty: Boolean get() = red == null && yellow == null && green == null
 }
 
-/** Bir bankadaki tüm hesapların bakiyeleri (Revolut/Wise'ta her para birimi ayrı hesaptır). */
+/** Balances of all accounts at one bank (on Revolut/Wise each currency is a separate account). */
 @Immutable
 data class BankBalance(
     val amounts: List<Money>,
@@ -58,17 +58,17 @@ data class BankBalance(
 
 enum class BankStatus { NotConfigured, NotConnected, Expired, Loading, Ok, Failed }
 
-/** Banka onayı bitti ya da geri alındı; yeniden bağlanmak gerekiyor. */
+/** The bank consent expired or was revoked; a reconnect is needed. */
 class BankSessionExpired : Exception()
 
 /**
- * Bir bankanın ([bank], Enable Banking'deki adı: "N26", "Revolut", "Wise") bakiyesini Enable Banking
- * (PSD2, yalnızca okuma) üzerinden çeker. Her bankanın onayı ve hesapları ayrı saklanır.
- * Uygulama kimliği ve özel anahtar secrets.properties'ten BuildConfig'e gelir; repoya girmez.
+ * Fetches the balance of a bank ([bank], its Enable Banking name: "N26", "Revolut", "Wise") via Enable Banking
+ * (PSD2, read-only). Each bank's consent and accounts are stored separately.
+ * The application ID and private key come from secrets.properties into BuildConfig; they are never committed.
  */
 class BankRepository(private val context: Context, val bank: String) {
 
-    // N26 tek banka olduğu zamanki dosyada kalır ki mevcut onay yeniden istenmesin.
+    // N26 stays in the file used when it was the only bank, so the existing consent isn't requested again.
     private val prefs = context.getSharedPreferences(
         if (bank == LEGACY_BANK) "bank" else "bank_" + bank.lowercase(Locale.ROOT),
         Context.MODE_PRIVATE,
@@ -83,12 +83,12 @@ class BankRepository(private val context: Context, val bank: String) {
 
     fun hasSession(): Boolean = accounts().isNotEmpty()
 
-    /** Bakiyesi gösterilecek hesaplar; eski sürüm yalnızca ilk hesabı saklıyordu. */
+    /** Accounts whose balances are shown; the old version stored only the first account. */
     private fun accounts(): List<String> =
         prefs.getString(KEY_ACCOUNTS, null)?.split("\n")?.filter { it.isNotBlank() }
             ?: listOfNotNull(prefs.getString(KEY_ACCOUNT, null))
 
-    /** Yeni oturum kaydedilince [onChange] çağrılır; dönen fonksiyon dinlemeyi bırakır. */
+    /** [onChange] is called when a new session is saved; the returned function stops listening. */
     fun onSessionChanged(onChange: () -> Unit): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == KEY_SESSION) onChange()
@@ -116,8 +116,8 @@ class BankRepository(private val context: Context, val bank: String) {
     }
 
     /**
-     * Bankayı launcher'dan kaldırır: Enable Banking'deki oturumu kapatmayı dener (banka onayı geri alınır),
-     * sonra cihazdaki oturum ve bakiye kayıtlarını siler. Ağ hatası olsa da yerel kayıtlar silinir.
+     * Removes the bank from the launcher: tries to close the session at Enable Banking (revoking the bank consent),
+     * then deletes the session and balance records on the device. Local records are deleted even on a network error.
      */
     suspend fun disconnect() = withContext(Dispatchers.IO) {
         prefs.getString(KEY_SESSION, null)?.let { session ->
@@ -131,14 +131,14 @@ class BankRepository(private val context: Context, val bank: String) {
         }.apply()
     }
 
-    /** Enable Banking'in bu ülkede kişisel hesap için desteklediği bankaların adları (alfabetik). */
+    /** Names of the banks Enable Banking supports for personal accounts in this country (alphabetical). */
     suspend fun availableBanks(): List<String> = withContext(Dispatchers.IO) {
         val list = request("GET", "/aspsps?country=${BuildConfig.EB_ASPSP_COUNTRY}&psu_type=personal", null)
             .getJSONArray("aspsps")
         List(list.length()) { list.getJSONObject(it).getString("name") }.distinct().sortedBy { it.lowercase(Locale.ROOT) }
     }
 
-    /** Banka onay sayfasının adresini döner; kullanıcı orada hesaplarına erişime izin verir. */
+    /** Returns the URL of the bank's consent page, where the user grants access to their accounts. */
     suspend fun startAuth(): String = withContext(Dispatchers.IO) {
         val state = UUID.randomUUID().toString()
         val body = JSONObject()
@@ -157,13 +157,13 @@ class BankRepository(private val context: Context, val bank: String) {
         request("POST", "/auth", body).getString("url")
     }
 
-    /** Onaydan dönen kodla oturum açar ve izin verilen tüm hesapları bakiye için saklar. */
+    /** Opens a session with the code returned from consent and stores all permitted accounts for balances. */
     suspend fun completeAuth(code: String, state: String?) = withContext(Dispatchers.IO) {
-        if (state != null && state != prefs.getString(KEY_STATE, null)) error("state uyuşmuyor")
+        if (state != null && state != prefs.getString(KEY_STATE, null)) error("state mismatch")
         val session = request("POST", "/sessions", JSONObject().put("code", code))
         val list = session.getJSONArray("accounts")
         val accounts = List(list.length()) { list.getJSONObject(it).getString("uid") }
-        if (accounts.isEmpty()) error("hesap yok")
+        if (accounts.isEmpty()) error("no accounts")
         val validUntil = session.optJSONObject("access")?.optString("valid_until")
             ?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
             ?: (System.currentTimeMillis() + CONSENT_DAYS * DAY_MS)
@@ -177,8 +177,8 @@ class BankRepository(private val context: Context, val bank: String) {
     }
 
     /**
-     * Bankalar kullanıcı yokken günde ~4 sorguya izin verir. [psuPresent] ise istek kullanıcının
-     * cihaz bilgileriyle gönderilir; banka bunu kullanıcının başlattığı sorgu sayar, sınıra saymaz.
+     * Banks allow ~4 requests per day while the user is not present. If [psuPresent], the request is sent with the
+     * user's device details; the bank counts it as user-initiated and not against the limit.
      */
     suspend fun fetchBalance(psuPresent: Boolean = false): BankBalance = withContext(Dispatchers.IO) {
         val accounts = accounts().ifEmpty { throw BankSessionExpired() }
@@ -186,15 +186,15 @@ class BankRepository(private val context: Context, val bank: String) {
         val all = accounts.mapNotNull { account ->
             val balances = request("GET", "/accounts/$account/balances", null, headers).getJSONArray("balances")
             val list = List(balances.length()) { balances.getJSONObject(it) }
-            // Kullanılabilir bakiye öncelikli; yoksa defter bakiyesi, o da yoksa ilk gelen.
+            // Prefer available balance; otherwise booked balance; otherwise the first one.
             val chosen = BALANCE_PRIORITY.firstNotNullOfOrNull { type -> list.firstOrNull { it.optString("balance_type") == type } }
                 ?: list.firstOrNull()
                 ?: return@mapNotNull null
             val money = chosen.getJSONObject("balance_amount")
             Money(money.getString("amount"), money.getString("currency"))
         }
-        if (all.isEmpty()) error("bakiye yok")
-        // Boş para birimi hesapları satırı kalabalıklaştırmasın; hepsi boşsa yine de biri görünür.
+        if (all.isEmpty()) error("no balance")
+        // Don't clutter the row with empty currency accounts; if all are empty, still show one.
         val amounts = all.filter { it.amount.toBigDecimalOrNull()?.signum() != 0 }.ifEmpty { all.take(1) }
         val balance = BankBalance(amounts, System.currentTimeMillis())
         val json = JSONArray(amounts.map { JSONObject().put("amount", it.amount).put("currency", it.currency) })
@@ -213,7 +213,7 @@ class BankRepository(private val context: Context, val bank: String) {
         put("Psu-Accept-Language", Locale.getDefault().toLanguageTag())
     }
 
-    /** Etkin ağdaki IPv4 adresi (yoksa IPv6). */
+    /** IPv4 address on the active network (IPv6 if none). */
     private fun deviceIp(): String? {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
         val addresses = cm.getLinkProperties(cm.activeNetwork)?.linkAddresses.orEmpty()
@@ -254,9 +254,9 @@ class BankRepository(private val context: Context, val bank: String) {
         }
     }
 
-    /** Enable Banking her istekte uygulamanın anahtarıyla imzalanmış kısa ömürlü bir JWT ister. */
+    /** Enable Banking requires a short-lived JWT signed with the application's key on every request. */
     private fun jwt(): String {
-        val key = privateKey ?: error("anahtar yok")
+        val key = privateKey ?: error("no key")
         val now = System.currentTimeMillis() / 1000
         val header = JSONObject().put("typ", "JWT").put("alg", "RS256").put("kid", BuildConfig.EB_APP_ID)
         val claims = JSONObject()
@@ -279,13 +279,13 @@ class BankRepository(private val context: Context, val bank: String) {
     companion object {
         private const val LEGACY_BANK = "N26"
 
-        /** Bakiyelerin gizli olup olmadığı tüm bankalar için tek ayardır. */
+        /** Whether balances are hidden is a single setting for all banks. */
         fun hiddenPrefs(context: Context): SharedPreferences =
             context.getSharedPreferences("bank", Context.MODE_PRIVATE)
 
         const val KEY_HIDDEN = "hidden"
 
-        /** Ana ekranda gösterilen bankalar; ilk açılışta secrets.properties'teki listeyle başlar. */
+        /** Banks shown on the home screen; on first launch it starts with the list from secrets.properties. */
         fun loadBankList(context: Context): List<String> {
             val prefs = context.getSharedPreferences("bank_list", Context.MODE_PRIVATE)
             val raw = prefs.getString("list", null) ?: BuildConfig.EB_ASPSPS.replace(",", "\n")
@@ -297,7 +297,7 @@ class BankRepository(private val context: Context, val bank: String) {
                 .edit().putString("list", banks.joinToString("\n")).apply()
         }
         private const val API = "https://api.enablebanking.com"
-        // N26, Revolut ve Wise en fazla 180 gün kabul ediyor; saat farkı sınırı aşmasın diye bir gün pay.
+        // N26, Revolut and Wise accept at most 180 days; one day of margin so clock skew doesn't exceed the limit.
         private const val CONSENT_DAYS = 179L
         private const val DAY_MS = 24 * 60 * 60 * 1000L
         private val BALANCE_PRIORITY = listOf("ITAV", "CLAV", "XPCD", "ITBD", "CLBD")
@@ -314,7 +314,7 @@ class BankRepository(private val context: Context, val bank: String) {
     }
 }
 
-/** PEM özel anahtarı okur; PKCS#8 ("PRIVATE KEY") ya da PKCS#1 ("RSA PRIVATE KEY") olabilir. */
+/** Reads a PEM private key; it may be PKCS#8 ("PRIVATE KEY") or PKCS#1 ("RSA PRIVATE KEY"). */
 private fun parsePrivateKey(pem: String): PrivateKey {
     val der = Base64.decode(
         pem.lineSequence().filterNot { it.startsWith("-----") }.joinToString("").trim(),
@@ -324,7 +324,7 @@ private fun parsePrivateKey(pem: String): PrivateKey {
     return KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pkcs8))
 }
 
-/** PKCS#1 RSA anahtarını PKCS#8 zarfına sarar (Java yalnızca PKCS#8 okur). */
+/** Wraps a PKCS#1 RSA key in a PKCS#8 envelope (Java only reads PKCS#8). */
 private fun pkcs1ToPkcs8(pkcs1: ByteArray): ByteArray {
     // AlgorithmIdentifier: rsaEncryption OID + NULL
     val algorithm = byteArrayOf(

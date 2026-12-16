@@ -21,7 +21,7 @@ data class AppEntry(
     val icon: ImageBitmap,
 )
 
-/** Uygulamanın uzun basınca açılan menüde gösterilen kısayolu (ör. "Yeni mesaj"). */
+/** An app shortcut shown in the long-press menu (e.g. "New message"). */
 @Immutable
 data class AppShortcut(
     val label: String,
@@ -35,13 +35,13 @@ data class Folder(
     val apps: List<String>,
 )
 
-/** Ana ekran sırasında klasörler bu önekle tutulur; paket adlarında ':' olamayacağı için çakışmaz. */
+/** Folders are stored in the home screen order with this prefix; package names can't contain ':', so there are no clashes. */
 const val FOLDER_PREFIX = "folder:"
 
 fun isFolderKey(key: String) = key.startsWith(FOLDER_PREFIX)
 
 /**
- * Yüklü uygulamaları okur; ana ekran sırasını (paket adı / klasör anahtarı listesi) ve klasörleri saklar.
+ * Reads installed apps; stores the home screen order (list of package names / folder keys) and the folders.
  */
 class AppRepository(private val context: Context) {
 
@@ -72,8 +72,8 @@ class AppRepository(private val context: Context) {
     }
 
     /**
-     * Uygulamanın statik ve dinamik kısayolları (en fazla [MAX_SHORTCUTS]). Yalnızca varsayılan başlatıcı
-     * okuyabilir; değilsek ya da hata olursa boş liste döner.
+     * The app's static and dynamic shortcuts (at most [MAX_SHORTCUTS]). Only the default launcher can
+     * read them; if we aren't, or on error, returns an empty list.
      */
     fun shortcuts(entry: AppEntry): List<AppShortcut> = runCatching {
         if (!launcherApps.hasShortcutHostPermission()) return emptyList()
@@ -85,7 +85,7 @@ class AppRepository(private val context: Context) {
         val density = context.resources.displayMetrics.densityDpi
         launcherApps.getShortcuts(query, user).orEmpty()
             .filter { it.isEnabled && (it.activity == null || it.activity == entry.component) }
-            // Önce manifestte tanımlılar, sonra dinamikler; her grup kendi sırasında.
+            // Manifest-declared first, then dynamic; each group in its own order.
             .sortedWith(compareBy<ShortcutInfo>({ !it.isDeclaredInManifest }, { it.rank }))
             .take(MAX_SHORTCUTS)
             .map { info ->

@@ -2,15 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
-    <!-- Aşağı kaydırınca bildirim panelini açmak için -->
+    <!-- To open the notification shade on swipe down -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
-    <!-- Hava durumu şeridi: yaklaşık konum + Open-Meteo -->
+    <!-- Weather strip: approximate location + Open-Meteo -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- N26: elle yenilemede banka sorgusuna cihazın IP adresini eklemek için -->
+    <!-- N26: to include the device's IP address in the bank request on manual refresh -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Yüklü uygulamaların başlatıcı etkinliklerini görebilmek için -->
+    <!-- To see the launcher activities of installed apps -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -31,27 +31,27 @@
             android:windowSoftInputMode="adjustPan"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
 
-            <!-- Ana ekran (HOME) uygulaması olarak seçilebilmesi için -->
+            <!-- So it can be selected as the home (HOME) app -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
-            <!-- Android Studio'dan doğrudan çalıştırabilmek için -->
+            <!-- To run directly from Android Studio -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- N26 bağlantısı: banka onay sayfası -->
+        <!-- N26 connection: bank consent page -->
         <activity
             android:name=".BankAuthActivity"
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="com.example.simplelauncher.bank"
             android:theme="@android:style/Theme.Material.NoActionBar" />
-        <!-- Uygulama ikonlarındaki bildirim noktaları -->
+        <!-- Notification dots on app icons -->
         <service
             android:name=".NotificationDotService"
             android:exported="true"

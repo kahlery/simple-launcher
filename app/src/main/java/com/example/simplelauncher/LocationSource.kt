@@ -13,7 +13,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
-/** Hava durumu ve ezan vakitleri için ortak yaklaşık konum kaynağı. */
+/** Shared approximate location source for weather and prayer times. */
 class LocationSource(private val context: Context) {
 
     fun hasPermission(): Boolean =
@@ -21,7 +21,7 @@ class LocationSource(private val context: Context) {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
 
-    /** Yeterince yeni bir son konum varsa onu, yoksa tek seferlik güncel konumu kullanır. */
+    /** Uses the last known location if it is recent enough, otherwise a one-shot current location. */
     @SuppressLint("MissingPermission")
     suspend fun current(): Location? {
         if (!hasPermission()) return null

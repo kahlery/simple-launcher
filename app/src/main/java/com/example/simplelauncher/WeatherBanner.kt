@@ -73,7 +73,7 @@ private val bannerText = TextStyle(
     shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f),
 )
 
-/** Ana ekranın en üstündeki ince, satır genişliğinde hava durumu şeridi: yalnızca tek renk ikon ve yazı. */
+/** Thin, row-wide weather strip at the very top of the home screen: just a monochrome icon and text. */
 @Composable
 fun WeatherBanner(
     weather: Weather?,
@@ -131,12 +131,12 @@ fun WeatherBanner(
 private const val SEPARATOR = " · "
 
 /**
- * Parçaları " · " ile dizer; sığmazsa yalnızca ayraçlarda alt satıra geçer ve satır sonunda
- * ayraç noktası kalmaz (kırılan ayraç ilk çizimden sonra satır başıyla değiştirilir).
+ * Joins the parts with " · "; if they don't fit, wraps only at separators and no separator dot is left
+ * at the end of a line (the separator at a break is replaced with a line break after the first draw).
  */
 @Composable
 private fun WrappingParts(parts: List<String>, modifier: Modifier = Modifier) {
-    // Parçaların içindeki boşluklar bölünmez, böylece "8 km/h" gibi bir parça ikiye ayrılmaz.
+    // Spaces inside parts are non-breaking, so a part like "8 km/h" is never split in two.
     val safeParts = parts.map { it.replace(' ', '\u00A0') }
     var breaks by remember(safeParts) { mutableStateOf(emptySet<Int>()) }
 
@@ -172,7 +172,7 @@ private fun WrappingParts(parts: List<String>, modifier: Modifier = Modifier) {
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-/** Hava durumu şeridinin altında: bir sonraki ezan vakti ve ona kalan süre, saniye saniye. */
+/** Below the weather strip: the next prayer time and the time remaining until it, to the second. */
 @Composable
 fun PrayerCountdown(
     schedule: PrayerSchedule?,
@@ -183,14 +183,14 @@ fun PrayerCountdown(
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            // Saniye gösterilmiyor; dakika başlarında güncellemek yeter (vakitler tam dakikada).
+            // Seconds aren't shown; updating at the start of each minute is enough (times fall on whole minutes).
             delay(60_000 - System.currentTimeMillis() % 60_000)
             now = System.currentTimeMillis()
         }
     }
     val next = schedule?.next(now)
 
-    // Elimizdeki vakitler bitti (gün döndü ya da uzun süre yenilenmedi): yenilemeyi iste.
+    // We've run out of times (the day rolled over or it hasn't refreshed in a long time): request a refresh.
     LaunchedEffect(schedule, next == null) {
         if (schedule != null && next == null) onStale()
     }
@@ -220,7 +220,7 @@ fun PrayerCountdown(
     }
 }
 
-/** 1h 23m ya da bir saatten azsa 23m; dakika yukarı yuvarlanır, vakitte tam 0'a iner. */
+/** 1h 23m, or 23m if under an hour; minutes round up and hit exactly 0 at the prayer time. */
 private fun countdownText(millis: Long): String {
     val total = (millis + 59_999) / 60_000
     val h = total / 60
@@ -229,10 +229,10 @@ private fun countdownText(millis: Long): String {
 }
 
 /**
- * Ezan vaktinin altında: N26 bakiyesi. Bağlı değilse ne yapılacağını yazar.
- * Dokun → gizle/göster (bağlıysa) ya da bağlan, uzun bas → hemen yenile.
+ * Below the prayer time: the N26 balance. If not connected, says what to do.
+ * Tap → hide/show (if connected) or connect, long press → refresh now.
  */
-/** Eşik renkleri: koyu arka planda okunur tonlar. */
+/** Threshold colors: shades readable on a dark background. */
 val BALANCE_RED = Color(0xFFFF5449)
 val BALANCE_YELLOW = Color(0xFFFFC94D)
 val BALANCE_GREEN = Color(0xFF5BD47A)
@@ -244,8 +244,8 @@ fun BalanceLevel.color(): Color = when (this) {
 }
 
 /**
- * Bir bankanın satırı: adı ve tüm hesaplarının bakiyeleri. Her tutar [levelOf] eşiğine göre renklenir
- * (gizliyken renk de gizlenir).
+ * A bank's row: its name and the balances of all its accounts. Each amount is colored by its [levelOf] threshold
+ * (when hidden, the color is hidden too).
  */
 @Composable
 fun BankRow(
@@ -327,14 +327,14 @@ fun money(b: Money): String = runCatching {
 private fun hiddenMoney(currency: String): String =
     runCatching { Currency.getInstance(currency).getSymbol(Locale.US) }.getOrDefault(currency) + " ••••"
 
-/** Açık gök (WMO 0). */
+/** Clear sky (WMO 0). */
 const val CLEAR_SKY = 0
 
 /**
- * Çizgiyle çizilmiş tek renk hava durumu ikonu; her WMO kodunun kendi ikonu var.
- * Yağış türü işaretle (çisenti kısa çizgi, yağmur uzun çizgi, kar yıldız, kar tanesi nokta,
- * dolu içi boş daire, donma buz yıldızı), şiddeti işaret sayısıyla ayrılır.
- * Sağanaklar (80–86) güneş/ay bulutun arkasından görünerek ayrılır.
+ * Monochrome line-drawn weather icon; every WMO code has its own icon.
+ * Precipitation type is shown by a mark (drizzle short dash, rain long dash, snow star, snow grains dot,
+ * hail hollow circle, freezing ice star), and intensity by the number of marks.
+ * Showers (80–86) are distinguished by the sun/moon peeking out from behind the cloud.
  */
 @Composable
 fun WeatherGlyph(code: Int, isDay: Boolean, color: Color, modifier: Modifier = Modifier) {
@@ -345,10 +345,10 @@ fun WeatherGlyph(code: Int, isDay: Boolean, color: Color, modifier: Modifier = M
 
         fun sky(c: Offset, r: Float) = if (isDay) sun(c, r, color, stroke) else moon(c, r * 1.5f, color, stroke)
 
-        // Yağışlı ikonlarda bulut üstte durur, işaretler altına gelir.
+        // In precipitation icons the cloud sits on top and the marks go below it.
         fun rainCloud() = cloud(0f, s * 0.66f, s, color, stroke)
 
-        // Sağanak: güneş/ay bulutun arkasından görünür.
+        // Showers: the sun/moon peeks out from behind the cloud.
         fun showerCloud() {
             sky(Offset(s * 0.3f, s * 0.27f), s * 0.11f)
             cloud(s * 0.14f, s * 0.68f, s * 0.86f, color, stroke, erase = true)
@@ -375,19 +375,19 @@ fun WeatherGlyph(code: Int, isDay: Boolean, color: Color, modifier: Modifier = M
             0 -> if (isDay) sun(Offset(s / 2, s / 2), s * 0.2f, color, stroke)
             else moon(Offset(s / 2, s / 2), s * 0.32f, color, stroke)
 
-            // Çoğunlukla açık: büyük güneş/ay, köşede küçük bir bulut.
+            // Mostly clear: big sun/moon, small cloud in the corner.
             1 -> {
                 sky(Offset(s * 0.4f, s * 0.4f), s * 0.16f)
                 cloud(s * 0.42f, s * 0.96f, s * 0.58f, color, stroke, erase = true)
             }
 
-            // Parçalı bulutlu: güneş/ay bulutun arkasında.
+            // Partly cloudy: sun/moon behind the cloud.
             2 -> {
                 sky(Offset(s * 0.36f, s * 0.36f), s * 0.13f)
                 cloud(s * 0.18f, s * 0.9f, s * 0.82f, color, stroke, erase = true)
             }
 
-            // Kapalı: üst üste iki bulut.
+            // Overcast: two stacked clouds.
             3 -> {
                 cloud(s * 0.24f, s * 0.6f, s * 0.76f, color, stroke)
                 cloud(0f, s * 0.9f, s * 0.84f, color, stroke, erase = true)
@@ -399,7 +399,7 @@ fun WeatherGlyph(code: Int, isDay: Boolean, color: Color, modifier: Modifier = M
                 line(color, s * 0.1f, s * 0.7f, s * 0.75f, s * 0.7f, stroke)
             }
 
-            // Kırağılı sis: sis çizgileri + buz yıldızı.
+            // Depositing rime fog: fog lines + ice star.
             48 -> {
                 line(color, s * 0.08f, s * 0.36f, s * 0.6f, s * 0.36f, stroke)
                 line(color, s * 0.16f, s * 0.56f, s * 0.92f, s * 0.56f, stroke)
@@ -423,7 +423,7 @@ fun WeatherGlyph(code: Int, isDay: Boolean, color: Color, modifier: Modifier = M
             73 -> { rainCloud(); flakes(listOf(0.36f, 0.64f)) }
             75 -> { rainCloud(); flakes(listOf(0.26f, 0.5f, 0.74f)) }
 
-            // Kar taneleri (graupel): küçük dolu noktalar.
+            // Snow grains (graupel): small filled dots.
             77 -> {
                 rainCloud()
                 for ((x, y) in listOf(0.34f to 0.8f, 0.54f to 0.92f, 0.74f to 0.8f, 0.44f to 0.98f)) {
@@ -446,7 +446,7 @@ fun WeatherGlyph(code: Int, isDay: Boolean, color: Color, modifier: Modifier = M
                     lineTo(s * 0.46f, s * 0.99f)
                 }
                 drawPath(bolt, color, style = stroke)
-                // Dolu: içi boş daireler; 96 hafif, 99 şiddetli.
+                // Hail: hollow circles; 96 light, 99 heavy.
                 val hail = when (code) {
                     96 -> listOf(0.78f to 0.84f)
                     99 -> listOf(0.24f to 0.84f, 0.78f to 0.84f)
@@ -455,7 +455,7 @@ fun WeatherGlyph(code: Int, isDay: Boolean, color: Color, modifier: Modifier = M
                 for ((x, y) in hail) drawCircle(color, radius = s * 0.07f, center = Offset(s * x, s * y), style = thin)
             }
 
-            // Bilinmeyen kod: düz bulut.
+            // Unknown code: plain cloud.
             else -> cloud(0f, s * 0.82f, s, color, stroke)
         }
     }
@@ -474,7 +474,7 @@ private fun DrawScope.sun(c: Offset, r: Float, color: Color, stroke: Stroke) {
     }
 }
 
-/** Altı kollu kar/buz yıldızı. */
+/** Six-armed snow/ice star. */
 private fun DrawScope.flake(c: Offset, r: Float, color: Color, stroke: Stroke) {
     for (i in 0 until 3) {
         val a = i * PI.toFloat() / 3 + PI.toFloat() / 2
@@ -490,7 +490,7 @@ private fun DrawScope.moon(c: Offset, r: Float, color: Color, stroke: Stroke) {
     drawPath(Path.combine(PathOperation.Difference, outer, bite), color, style = stroke)
 }
 
-/** Üç yuvarlak ve bir tabandan oluşan bulut; [erase] arkasında kalanı (örn. güneşi) siler. */
+/** A cloud made of three circles and a base; [erase] clears what's behind it (e.g. the sun). */
 private fun DrawScope.cloud(
     left: Float,
     bottom: Float,
@@ -515,9 +515,9 @@ private fun DrawScope.cloud(
 }
 
 /**
- * Enflasyon ve piyasa performans tablosu: her satırda 1–36 aylık yüzde değişim. Piyasa satırları
- * artışta yeşil, düşüşte kırmızı; enflasyon satırları (aynı dönemdeki birikimli fiyat artışı) nötr renkte.
- * Satıra dokununca [onRowTap] (menü), uzun basınca [onLongPress] (hemen yenile).
+ * Inflation and market performance table: each row shows the 1–36 month percentage change. Market rows are
+ * green when up and red when down; inflation rows (cumulative price increase over the same period) are neutral.
+ * Tapping a row calls [onRowTap] (menu), long pressing calls [onLongPress] (refresh now).
  */
 @Composable
 fun PerformanceTable(
@@ -532,7 +532,7 @@ fun PerformanceTable(
     val longPress by rememberUpdatedState(onLongPress)
     val rowTap by rememberUpdatedState(onRowTap)
     Column(modifier = modifier) {
-        // Başlık yerinde kalır; satırlar şeridin yüksekliğine sığmazsa altında kayar.
+        // The header stays put; rows scroll beneath it if they don't fit the strip's height.
         PerfLine(
             label = "",
             price = "now" to PERF_DIM,
@@ -566,7 +566,7 @@ fun PerformanceTable(
                                 detectTapGestures(onTap = { rowTap(row.label, bounds) }, onLongPress = { longPress() })
                             },
                         label = row.label,
-                        // Enflasyonun fiyatı yok; verinin ait olduğu ay gösterilir (ne kadar güncel olduğu görünsün).
+                        // Inflation has no price; the month the data belongs to is shown instead (so you can see how current it is).
                         price = if (row.inflation) {
                             (row.asOf?.month?.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US) ?: "–") to PERF_DIM
                         } else {
@@ -593,7 +593,7 @@ fun PerformanceTable(
 private val PERF_DIM = Color.White.copy(alpha = 0.45f)
 private val PERF_NEUTRAL = Color.White.copy(alpha = 0.75f)
 
-// Fiyat sütunu da sığsın diye tablo şeritten bir punto küçük.
+// The table is one point smaller than the strip so the price column fits too.
 private val perfText = bannerText.copy(fontSize = 12.sp)
 
 @Composable
@@ -628,7 +628,7 @@ private fun PerfLine(
     }
 }
 
-/** Güncel fiyat, en fazla ~5 hane: 1,591 · 337.0 · 50.21 · 1.123 */
+/** Current price, at most ~5 digits: 1,591 · 337.0 · 50.21 · 1.123 */
 private fun formatPrice(v: Double?): String {
     if (v == null) return "–"
     val a = kotlin.math.abs(v)
@@ -640,7 +640,7 @@ private fun formatPrice(v: Double?): String {
     }
 }
 
-/** Kısa yüzde: 10'un altında bir ondalık, üstünde tam sayı, 1000 ve üstü "k" (işaretli, % olmadan). */
+/** Short percentage: one decimal below 10, integer above, "k" for 1000 and up (signed, without %). */
 private fun formatPct(v: Double?): String {
     if (v == null) return "–"
     val sign = if (v > 0) "+" else if (v < 0) "-" else ""

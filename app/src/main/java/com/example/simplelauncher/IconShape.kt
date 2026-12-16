@@ -9,18 +9,18 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 
-/** Köşe yarıçapı, ikon kenarının bu oranı; ekrandaki şekil de aynı oranı kullanır. */
+/** Corner radius as this fraction of the icon edge; the on-screen shape uses the same fraction. */
 const val ICON_CORNER_FRACTION = 0.2f
 
 /**
- * Uygulama ikonunu köşeleri yuvarlatılmış kare bir bitmap'e çevirir. Uyarlanabilir ikonlarda
- * ham katmanlar çizilip bu şekle kesilir; eski tip ikonlar beyaz karenin ortasına yerleştirilir.
+ * Converts an app icon into a rounded-square bitmap. For adaptive icons the raw layers are
+ * drawn and clipped to this shape; legacy icons are centered on a white square.
  */
 fun roundedIcon(icon: Drawable, px: Int): Bitmap {
     val content = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(content)
     if (icon is AdaptiveIconDrawable) {
-        // Katmanlar 108dp; görünen alan ortadaki 72dp. Her yandan %25 taşırarak çiz.
+        // Layers are 108dp; the visible area is the central 72dp. Draw with 25% overflow on each side.
         val extra = px / 4
         for (layer in listOfNotNull(icon.background, icon.foreground)) {
             layer.setBounds(-extra, -extra, px + extra, px + extra)
@@ -32,7 +32,7 @@ fun roundedIcon(icon: Drawable, px: Int): Bitmap {
         icon.setBounds(inset, inset, px - inset, px - inset)
         icon.draw(canvas)
     }
-    // Önce yumuşak kenarlı şekil çizilir, ikon yalnızca onun üstüne (SRC_IN) basılır.
+    // Draw the anti-aliased shape first, then stamp the icon only onto it (SRC_IN).
     val result = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
     Canvas(result).apply {
         val r = px * ICON_CORNER_FRACTION

@@ -106,19 +106,19 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Ana ekran ızgarası: istersen buradan değiştir.
+// Home screen grid: change it here if you like.
 private const val COLUMNS = 5
-// Ekranda aynı anda görünen satır sayısı; fazlası aşağı kaydırılarak görülür.
+// Number of rows visible on screen at once; the rest are seen by scrolling down.
 private const val ROWS = 7
 
 private val ICON_SIZE = 52.dp
 private val ICON_SHAPE = RoundedCornerShape(percent = (ICON_CORNER_FRACTION * 100).toInt())
 
-// İkon merkezi, hücre merkezinin bu kadar üstünde (altındaki isim yüzünden).
+// The icon center sits this far above the cell center (because of the label below it).
 private val ICON_CENTER_SHIFT = 9.dp
 
-// Parmak bir hücrede bu kadar bekleyince diğerleri yer açar; bu sayede bir ikonun
-// ortasına gelip klasör oluşturmak mümkün olur.
+// When the finger rests on a cell this long, the others make room; this makes it possible
+// to reach the center of an icon and create a folder.
 private const val REORDER_DELAY_MS = 180L
 
 private const val FOLDER_COLUMNS = 4
@@ -126,21 +126,21 @@ private const val MENU_ANIM_MS = 150
 private const val FOLDER_ANIM_MS = 220
 private val FOLDER_CELL_HEIGHT = 92.dp
 
-// Izgaranın üstünde, listeyle birlikte kayan hava durumu, ezan vakti ve banka satırlarının en az yükseklikleri.
-// Hava durumu sığmazsa iki satıra çıkar; gerçek yükseklik ölçülür.
+// Minimum heights of the weather, prayer time and bank rows above the grid, which scroll with the list.
+// The weather wraps to two lines if it doesn't fit; the actual height is measured.
 private val BANNER_HEIGHT = 32.dp
 private val PRAYER_ROW_HEIGHT = 28.dp
 
-// Üst şerit en fazla 4 satır: hava durumu (dikey boşluğuyla) + 3 satır. Fazlası şeridin içinde kayar.
+// The top strip is at most 4 rows: weather (with its vertical padding) + 3 rows. Anything more scrolls inside the strip.
 private val BANNER_PAGE_HEIGHT = BANNER_HEIGHT + 8.dp + PRAYER_ROW_HEIGHT * 3
 
-// Sayfa noktalarının kapladığı yükseklik (üst boşluk + nokta + alt boşluk).
+// Height taken by the page dots (top gap + dot + bottom gap).
 private val PAGE_DOTS_HEIGHT = 6.dp + 5.dp + 4.dp
 
-/** Uzun basılan uygulamanın menüsü: [anchor] ikon hücresinin kök koordinatlarındaki yeri. */
+/** Menu of the long-pressed app: [anchor] is the icon cell's position in root coordinates. */
 private data class AppMenuState(val pkg: String, val anchor: Rect, val folderKey: String?)
 
-/** Sürükleme sırasında parmağın altındaki hücre; ikonun tam üstündeyse [mergeKey] doludur. */
+/** The cell under the finger while dragging; [mergeKey] is set when it's right on top of an icon. */
 private data class DropTarget(val index: Int, val mergeKey: String?)
 
 @Composable
@@ -167,22 +167,22 @@ fun HomeScreen(
     var gridCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var openFolderKey by remember { mutableStateOf<String?>(null) }
     val openFolder = openFolderKey?.let { folders[it] }
-    // Açık klasörün içindeki düzenleme modu (titreyen ikonlar, silme düğmeleri).
+    // Edit mode inside the open folder (jiggling icons, remove buttons).
     var folderEditMode by remember { mutableStateOf(false) }
     LaunchedEffect(openFolderKey) { folderEditMode = false }
     var menu by remember { mutableStateOf<AppMenuState?>(null) }
-    // Eşik ayarları açık olan banka.
+    // The bank whose threshold settings are open.
     var thresholdSlot by remember { mutableStateOf<BankSlot?>(null) }
-    // Banka satırına dokununca açılan menü (banka ve satırın ekrandaki yeri) ve "banka ekle" listesi.
+    // The menu opened by tapping a bank row (bank and the row's on-screen position) and the "add bank" list.
     var bankMenu by remember { mutableStateOf<Pair<BankSlot, Rect>?>(null) }
     var addingBank by remember { mutableStateOf(false) }
-    // Hava durumu satırına dokununca açılan saatlik tahmin.
+    // The hourly forecast opened by tapping the weather row.
     var showHourly by remember { mutableStateOf(false) }
-    // Piyasa tablosunda dokunulan satırın menüsü ve "sembol ekle" listesi.
+    // Menu for the tapped row of the market table, and the "add symbol" list.
     var marketMenu by remember { mutableStateOf<Pair<String, Rect>?>(null) }
     var addingMarket by remember { mutableStateOf(false) }
     val bannerPager = rememberPagerState { 2 }
-    // Şerit sayfalarının kendi dikey kaydırmaları.
+    // The strip pages' own vertical scroll states.
     val infoScroll = rememberScrollState()
     val tableScroll = rememberScrollState()
 
@@ -204,7 +204,7 @@ fun HomeScreen(
         }
     }
 
-    // Home tuşu: klasörü ve düzenleme modunu kapat, en üste dön.
+    // Home button: close the folder and edit mode, go back to the top.
     LaunchedEffect(vm.homeSignal) {
         if (vm.homeSignal > 0) {
             openFolderKey = null
@@ -221,7 +221,7 @@ fun HomeScreen(
         }
     }
 
-    // Ekran açıkken hava durumunu ara ara tazele (sık istek atmamak için VM kendisi süzer).
+    // Refresh the weather periodically while the screen is on (the VM itself throttles to avoid frequent requests).
     LaunchedEffect(Unit) {
         while (true) {
             delay(10 * 60 * 1000L)
@@ -234,13 +234,13 @@ fun HomeScreen(
     val mergeRadiusPx = with(density) { (ICON_SIZE * 0.4f).toPx() }
     var bannerPx by remember { mutableIntStateOf(with(density) { (BANNER_HEIGHT + PRAYER_ROW_HEIGHT * 2).roundToPx() }) }
     val iconShiftPx = with(density) { ICON_CENTER_SHIFT.toPx() }
-    // Hücre yüksekliği üstteki şeridin gerçek boyuna bağlı değil: ekrandan yalnızca sabit bir pay düşülür.
-    // Böylece şeride satır (banka, piyasa tablosu) eklendikçe ikonlar ezilmez; ızgara aşağı kayar.
+    // Cell height doesn't depend on the top strip's actual size: only a fixed share is subtracted from the screen.
+    // That way icons aren't squashed as rows (banks, market table) are added to the strip; the grid shifts down.
     val reservedPx = with(density) { (BANNER_PAGE_HEIGHT + PAGE_DOTS_HEIGHT).roundToPx() }
     fun cellHeight(): Int = (gridSize.height - reservedPx) / ROWS
 
-    // Parmağın altındaki hücre ve (ikonun ortasındaysa) birleşme hedefi.
-    // [pointer] görünen alan koordinatında; ızgaraya göre kaydırma ve şerit yüksekliği kadar kaymış.
+    // The cell under the finger and (if at an icon's center) the merge target.
+    // [pointer] is in viewport coordinates; offset from the grid by the scroll amount and the strip height.
     val dropTarget by remember {
         derivedStateOf {
             val dragKey = draggedKey ?: return@derivedStateOf null
@@ -259,7 +259,7 @@ fun HomeScreen(
         }
     }
 
-    // Parmak bir hücrenin kenarında kısa süre bekleyince listeyi yeniden diz.
+    // Reorder the list when the finger rests briefly at the edge of a cell.
     LaunchedEffect(dropTarget) {
         val target = dropTarget ?: return@LaunchedEffect
         if (target.mergeKey != null) return@LaunchedEffect
@@ -267,8 +267,8 @@ fun HomeScreen(
         draggedKey?.let { vm.move(it, target.index) }
     }
 
-    // Sürüklerken parmak ızgaranın üst/alt kenarına gelince liste kendiliğinden kayar. Kenar satırdaki
-    // bir ikona basılı tutmak listeyi kaydırmasın diye ancak parmak biraz yol aldıktan sonra devreye girer.
+    // While dragging, the list scrolls by itself when the finger reaches the grid's top/bottom edge. It only kicks in
+    // after the finger has moved a bit, so holding an icon in an edge row doesn't scroll the list.
     val edgePx = with(density) { 56.dp.toPx() }
     val minTravelPx = with(density) { 24.dp.toPx() }
     val autoScrollStepPx = with(density) { 10.dp.toPx() }
@@ -290,7 +290,7 @@ fun HomeScreen(
         }
     }
 
-    // Verilen noktanın (görünen alan koordinatı) altındaki öğenin listedeki indeksi (yoksa -1).
+    // Index in the list of the item under the given point (viewport coordinates), or -1 if none.
     fun hitIndex(p: Offset): Int {
         if (gridSize.width == 0 || gridSize.height <= reservedPx) return -1
         val contentY = p.y + scroll.value - bannerPx
@@ -302,7 +302,7 @@ fun HomeScreen(
         return if (index < order.size) index else -1
     }
 
-    // Izgaradaki bir hücrenin kök koordinatlarındaki yeri (menüyü ikonun yanına yerleştirmek için).
+    // Position of a grid cell in root coordinates (to place the menu next to the icon).
     fun cellRect(index: Int): Rect {
         val coords = gridCoords ?: return Rect.Zero
         val cellW = gridSize.width / COLUMNS
@@ -317,7 +317,7 @@ fun HomeScreen(
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var lastDown by remember { mutableStateOf(Offset.Zero) }
 
-    // Kapanırken de içeriği çizebilmek için son açılan klasör akılda tutulur.
+    // The last opened folder is remembered so its content can still be drawn while closing.
     var shownFolderKey by remember { mutableStateOf<String?>(null) }
     var folderOrigin by remember { mutableStateOf(TransformOrigin.Center) }
     LaunchedEffect(openFolderKey) {
@@ -332,14 +332,14 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { rootSize = it }
-            // Liste en üstteyken herhangi bir yerden aşağı kaydırınca bildirim paneli açılır.
-            // Liste aşağıdaysa aynı hareket listeyi yukarı kaydırır.
+            // When the list is at the top, swiping down anywhere opens the notification shade.
+            // If the list is scrolled down, the same gesture scrolls the list up.
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     lastDown = down.position
                     if (scroll.value != 0) return@awaitEachGesture
-                    // Şeridin içi kaydırılmışsa aşağı kaydırma önce onu geri sarar, bildirim panelini açmaz.
+                    // If the strip's content is scrolled, a swipe down first scrolls it back instead of opening the notification shade.
                     val bannerScroll = if (bannerPager.currentPage == 0) infoScroll else tableScroll
                     if (bannerScroll.value != 0) return@awaitEachGesture
                     while (true) {
@@ -375,7 +375,7 @@ fun HomeScreen(
                             if (hit < 0) return@awaitEachGesture
                             val itemKey = order[hit]
 
-                            // Uzun basma: hareket etmeden, başka biri tüketmeden süre dolarsa.
+                            // Long press: if the timeout passes without movement and without anyone else consuming the event.
                             var cancelled = false
                             val longPressed = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                                 while (!cancelled) {
@@ -390,8 +390,8 @@ fun HomeScreen(
                             } == null
                             if (!longPressed) return@awaitEachGesture
 
-                            // Uygulamada önce seçenek menüsü açılır; parmak kayınca menü kapanıp sürükleme başlar.
-                            // Klasörde menü yok, doğrudan düzenleme moduna geçilir.
+                            // For an app the options menu opens first; when the finger moves, the menu closes and dragging starts.
+                            // Folders have no menu; they go straight into edit mode.
                             if (isFolderKey(itemKey)) {
                                 editMode = true
                             } else {
@@ -403,7 +403,7 @@ fun HomeScreen(
                             var released = false
                             try {
                                 while (true) {
-                                    // Initial geçişte tüketiyoruz ki liste kaydırıcı hareketi görmesin.
+                                    // Consume in the Initial pass so the list scroller doesn't see the movement.
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     change.consume()
@@ -424,7 +424,7 @@ fun HomeScreen(
                                 draggedKey = null
                                 val mergeKey = target?.mergeKey
                                 if (released && mergeKey != null) {
-                                    // Yeni klasör oluştuysa isim verebilmek için hemen aç.
+                                    // If a new folder was created, open it right away so it can be named.
                                     vm.merge(itemKey, mergeKey)?.let { openFolderKey = it }
                                 } else if (target != null) {
                                     vm.move(itemKey, target.index)
@@ -443,9 +443,9 @@ fun HomeScreen(
                             .fillMaxSize()
                             .verticalScroll(scroll, enabled = draggedKey == null),
                     ) {
-                        // Hava durumu şeridi ve ezan vakti ızgaranın ilk satırı gibi listeyle birlikte kayar.
-                        // Üst şerit yatay sayfalar: 1) hava durumu, ezan, bankalar 2) piyasa performansı.
-                        // Yüksekliği sabit 4 satır; uzun sayfa kendi içinde dikey kayar.
+                        // The weather strip and prayer time scroll with the list like the grid's first row.
+                        // The top strip has horizontal pages: 1) weather, prayer, banks 2) market performance.
+                        // Its height is fixed at 4 rows; a long page scrolls vertically within itself.
                         Column(modifier = Modifier.onSizeChanged { bannerPx = it.height }) {
                             HorizontalPager(
                                 state = bannerPager,
@@ -525,7 +525,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Parmağı takip eden sürüklenen ikon.
+                // The dragged icon following the finger.
                 val dragged = draggedKey
                 if (dragged != null) {
                     val halfPx = with(density) { (ICON_SIZE / 2).toPx() }
@@ -553,7 +553,7 @@ fun HomeScreen(
             }
         }
 
-        // Klasör dokunulan ikondan büyüyerek açılır, aynı yere küçülerek kapanır.
+        // The folder opens by growing out of the tapped icon and closes by shrinking back into it.
         val folderKey = shownFolderKey
         val shownFolder = folderKey?.let { folders[it] }
         AnimatedVisibility(
@@ -596,7 +596,7 @@ fun HomeScreen(
             }
         }
 
-        // Banka satırına dokununca açılan menü.
+        // The menu opened by tapping a bank row.
         var shownBankMenu by remember { mutableStateOf<Pair<BankSlot, Rect>?>(null) }
         LaunchedEffect(bankMenu) { bankMenu?.let { shownBankMenu = it } }
         AnimatedVisibility(
@@ -632,7 +632,7 @@ fun HomeScreen(
             )
         }
 
-        // "Ekle": Enable Banking'in desteklediği bankalardan biri seçilir, hemen onayı başlar.
+        // "Add": pick one of the banks Enable Banking supports; its consent starts right away.
         AnimatedVisibility(
             visible = addingBank,
             enter = fadeIn(tween(MENU_ANIM_MS)),
@@ -661,7 +661,7 @@ fun HomeScreen(
             )
         }
 
-        // Piyasa tablosu satırının menüsü.
+        // Menu for a market table row.
         var shownMarketMenu by remember { mutableStateOf<Pair<String, Rect>?>(null) }
         LaunchedEffect(marketMenu) { marketMenu?.let { shownMarketMenu = it } }
         AnimatedVisibility(
@@ -694,7 +694,7 @@ fun HomeScreen(
             )
         }
 
-        // "Sembol ekle": Yahoo araması + listeden çıkarılmış hazır satırlar.
+        // "Add symbol": Yahoo search + built-in rows that were removed from the list.
         AnimatedVisibility(
             visible = addingMarket,
             enter = fadeIn(tween(MENU_ANIM_MS)),
@@ -715,7 +715,7 @@ fun HomeScreen(
             )
         }
 
-        // Banka satırına dokununca açılan eşik ayarları.
+        // Threshold settings opened from a bank row.
         var shownThresholdSlot by remember { mutableStateOf<BankSlot?>(null) }
         LaunchedEffect(thresholdSlot) { thresholdSlot?.let { shownThresholdSlot = it } }
         AnimatedVisibility(
@@ -735,7 +735,7 @@ fun HomeScreen(
             )
         }
 
-        // Uzun basınca açılan uygulama menüsü: kısayollar, uygulama bilgisi, kaldır.
+        // App menu opened by long press: shortcuts, app info, uninstall.
         var shownMenu by remember { mutableStateOf<AppMenuState?>(null) }
         LaunchedEffect(menu) { menu?.let { shownMenu = it } }
         AnimatedVisibility(
@@ -783,7 +783,7 @@ private val labelStyle = TextStyle(
     shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f),
 )
 
-/** Bir uygulamanın ikonu ya da bir klasörün önizlemesi. */
+/** An app's icon or a folder's preview. */
 @Composable
 private fun ItemIcon(
     itemKey: String,
@@ -798,7 +798,7 @@ private fun ItemIcon(
     }
 }
 
-/** Klasör ikonu: yarı saydam kare içinde ilk dokuz uygulamanın küçük ikonları. */
+/** Folder icon: small icons of the first nine apps inside a translucent square. */
 @Composable
 private fun FolderPreview(folder: Folder, apps: Map<String, AppEntry>, modifier: Modifier = Modifier) {
     Column(
@@ -848,7 +848,7 @@ private fun GridCell(
     icon: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    // Sıra değişince ikonlar yerine kayarak gider (iPhone'daki gibi).
+    // When the order changes, icons slide into place (like on iPhone).
     val animated by animateIntOffsetAsState(
         targetValue = IntOffset(x, y),
         animationSpec = spring<IntOffset>(stiffness = Spring.StiffnessMediumLow),
@@ -856,7 +856,7 @@ private fun GridCell(
     )
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    // Üstüne bir uygulama bırakılmak üzereyken büyür (bırakınca klasör olur); basılıyken hafifçe küçülür.
+    // Grows when an app is about to be dropped onto it (dropping makes a folder); shrinks slightly while pressed.
     val scale by animateFloatAsState(
         targetValue = when {
             highlighted -> 1.15f
@@ -866,7 +866,7 @@ private fun GridCell(
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "iconScale",
     )
-    // Sürüklenip bırakılan ikon yerinde yumuşakça belirir.
+    // A dragged-and-dropped icon fades in smoothly in its place.
     val alpha by animateFloatAsState(if (hidden) 0f else 1f, tween(if (hidden) 0 else 180), label = "iconAlpha")
     val angle = jiggleAngle(enabled = editMode && !hidden && !highlighted, seed = seed)
 
@@ -920,9 +920,9 @@ private fun GridCell(
 }
 
 /**
- * Açık klasör: üstte düzenlenebilir isim, altında içindeki uygulamalar.
- * Dokun → aç, uzun bas + sürükle → sırala, panelin dışına bırak → klasörden çıkar,
- * dışarı dokun → kapat.
+ * Open folder: editable name at the top, the apps inside below it.
+ * Tap → open, long press + drag → reorder, drop outside the panel → remove from folder,
+ * tap outside → close.
  */
 @Composable
 private fun FolderOverlay(
@@ -955,7 +955,7 @@ private fun FolderOverlay(
     val cellHPx = with(density) { FOLDER_CELL_HEIGHT.toPx() }
     val rows = ((folder.apps.size + FOLDER_COLUMNS - 1) / FOLDER_COLUMNS).coerceAtLeast(1)
 
-    // Sürüklenen uygulama panelin dışındaysa bırakınca klasörden çıkar.
+    // If the dragged app is outside the panel, dropping it removes it from the folder.
     val outside by remember {
         derivedStateOf {
             val coords = gridCoords
@@ -984,7 +984,7 @@ private fun FolderOverlay(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // Sürüklenen uygulama panelin dışına çıkınca panel soluklaşır: bırakırsan klasörden çıkar.
+        // When the dragged app leaves the panel, the panel fades: dropping it removes it from the folder.
         val panelAlpha by animateFloatAsState(if (outside) 0.45f else 1f, label = "panelAlpha")
         Box(
             modifier = Modifier
@@ -999,7 +999,7 @@ private fun FolderOverlay(
                     .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                     .graphicsLayer { alpha = panelAlpha }
                     .background(Color(0xFF202022), RoundedCornerShape(28.dp))
-                    // Panelin içine dokunmak klasörü kapatmasın.
+                    // Tapping inside the panel shouldn't close the folder.
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -1064,7 +1064,7 @@ private fun FolderOverlay(
                                 if (hit < 0) return@awaitEachGesture
                                 val pkg = folderApps[hit]
 
-                                // Uzun basma: hareket etmeden, başka biri tüketmeden süre dolarsa.
+                                // Long press: if the timeout passes without movement and without anyone else consuming the event.
                                 var cancelled = false
                                 val longPressed = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                                     while (!cancelled) {
@@ -1141,7 +1141,7 @@ private fun FolderOverlay(
                         }
                     }
 
-                    // Parmağı takip eden sürüklenen ikon.
+                    // The dragged icon following the finger.
                     draggedPkg?.let { apps[it] }?.let { dragged ->
                         val halfPx = with(density) { (ICON_SIZE / 2).toPx() }
                         val lift = remember(dragged) { Animatable(1f) }
@@ -1239,7 +1239,7 @@ private fun FolderCell(
     }
 }
 
-/** Düzenleme modunda ikonların hafifçe titremesi. */
+/** The slight jiggle of icons in edit mode. */
 @Composable
 private fun jiggleAngle(enabled: Boolean, seed: Int): Float {
     if (!enabled) return 0f
@@ -1256,7 +1256,7 @@ private fun jiggleAngle(enabled: Boolean, seed: Int): Float {
     return angle
 }
 
-/** İkonun sağ üst köşesindeki kırmızı bildirim noktası. */
+/** The red notification dot at the top right corner of an icon. */
 @Composable
 private fun BoxScope.NotificationDot(visible: Boolean) {
     androidx.compose.animation.AnimatedVisibility(
@@ -1277,10 +1277,10 @@ private fun BoxScope.NotificationDot(visible: Boolean) {
     }
 }
 
-/** Düzenleme modunda ikonun sol üst köşesindeki "−" düğmesi (uygulamayı kaldırır / klasörü dağıtır). */
+/** The "−" button at the top left corner of an icon in edit mode (uninstalls the app / dissolves the folder). */
 @Composable
 private fun BoxScope.RemoveBadge(visible: Boolean, onClick: () -> Unit) {
-    // Kapsayan Column'un ColumnScope sürümü değil, Box içinde konumlanabilen genel sürüm.
+    // Not the enclosing Column's ColumnScope version, but the general one that can be positioned inside a Box.
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
         modifier = Modifier
@@ -1309,8 +1309,8 @@ private fun BoxScope.RemoveBadge(visible: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * Uygulamanın uzun basma menüsü (Pixel başlatıcısındaki gibi): üstte kısayollar, altta uygulama bilgisi,
- * klasördeyse klasörden çıkar ve kaldır. İkonun üstüne sığarsa üstte, sığmazsa altında açılır.
+ * The app's long-press menu (like in the Pixel launcher): shortcuts on top, app info below,
+ * remove from folder if in one, and uninstall. Opens above the icon if it fits, otherwise below.
  */
 @Composable
 private fun AppMenu(
@@ -1346,7 +1346,7 @@ private fun AppMenu(
     }
 }
 
-/** Bir öğenin ([anchor]) üstünde, sığmazsa altında açılan koyu menü; dışına dokununca kapanır. */
+/** A dark menu that opens above an item ([anchor]), or below if it doesn't fit; closes on an outside tap. */
 @Composable
 private fun AnchoredMenu(anchor: Rect, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val density = LocalDensity.current
@@ -1391,7 +1391,7 @@ private fun AnchoredMenu(anchor: Rect, onDismiss: () -> Unit, content: @Composab
 
 private val MENU_WIDTH = 240.dp
 
-/** Geri alınamaz işlemler (kaldır) için kırmızı. */
+/** Red for irreversible actions (remove). */
 private val DANGER_RED = Color(0xFFFF5449)
 
 @Composable
@@ -1435,8 +1435,8 @@ private fun MenuGlyph(text: String, color: Color = Color.White) {
 }
 
 /**
- * Bir bankanın eşik ayarları: her para birimi için kırmızı (altında), sarı (altında) ve yeşil (üstünde)
- * sınırları. Boş bırakılan eşik kapalıdır. Altta bakiyeleri gizleme anahtarı.
+ * A bank's threshold settings: red (below), yellow (below) and green (above) limits for each currency.
+ * A threshold left empty is disabled. At the bottom, a switch to hide balances.
  */
 @Composable
 private fun ThresholdDialog(
@@ -1477,7 +1477,7 @@ private fun ThresholdDialog(
                 text = "$bank thresholds",
                 style = TextStyle(fontFamily = LauncherFont, fontWeight = FontWeight.Medium, color = Color.White, fontSize = 18.sp),
             )
-            // Aynı para biriminde birden çok hesap olabilir; eşik para birimi başınadır.
+            // There may be several accounts in the same currency; thresholds are per currency.
             for ((currency, items) in amounts.groupBy { it.currency }) {
                 key(currency) {
                     BasicText(
@@ -1520,7 +1520,7 @@ private fun ThresholdDialog(
     }
 }
 
-/** Eşik girişi: renkli nokta, açıklama ve sayı alanı. Boş ya da geçersiz değer eşiği kapatır. */
+/** Threshold input: colored dot, description and number field. An empty or invalid value disables the threshold. */
 @Composable
 private fun ThresholdField(label: String, color: Color, value: java.math.BigDecimal?, onValue: (java.math.BigDecimal?) -> Unit) {
     var text by remember { mutableStateOf(value?.toPlainString().orEmpty()) }
@@ -1541,7 +1541,7 @@ private fun ThresholdField(label: String, color: Color, value: java.math.BigDeci
         BasicTextField(
             value = text,
             onValueChange = { input ->
-                // Rakam, eksi ve ondalık ayırıcı dışındakileri at; virgülü noktaya çevir.
+                // Drop everything except digits, minus and the decimal separator; turn a comma into a dot.
                 val cleaned = input.replace(',', '.').filterIndexed { i, c -> c.isDigit() || c == '.' || (c == '-' && i == 0) }
                 text = cleaned.take(12)
                 onValue(text.toBigDecimalOrNull())
@@ -1570,7 +1570,7 @@ private fun ThresholdField(label: String, color: Color, value: java.math.BigDeci
     }
 }
 
-/** Küçük açma/kapama anahtarı (yalnızca görünüm; dokunma üst satırda). */
+/** Small on/off switch (visual only; the tap is handled by the parent row). */
 @Composable
 private fun Switch(on: Boolean) {
     val offset by animateFloatAsState(if (on) 1f else 0f, label = "switch")
@@ -1589,7 +1589,7 @@ private fun Switch(on: Boolean) {
     }
 }
 
-/** Üst şeridin sayfa noktaları. */
+/** Page dots for the top strip. */
 @Composable
 private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     Row(modifier = modifier, horizontalArrangement = Arrangement.Center) {
@@ -1605,7 +1605,7 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Üst şeridin ilk sayfası: hava durumu, ezan vakti ve banka bakiyeleri. */
+/** First page of the top strip: weather, prayer time and bank balances. */
 @Composable
 private fun InfoPage(
     vm: LauncherViewModel,
@@ -1615,13 +1615,13 @@ private fun InfoPage(
     onAddBank: () -> Unit,
     onShowHourly: () -> Unit,
 ) {
-    // Menünün satırın yanında açılması için her banka satırının ekrandaki yeri.
+    // Each bank row's on-screen position, so the menu can open next to the row.
     val rowBounds = remember { HashMap<String, Rect>() }
     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
         WeatherBanner(
             weather = vm.weather,
             status = vm.weatherStatus,
-            // Dokun: saatlik tahmin (veri yoksa izin ister / yeniden dener). Uzun bas: hemen yenile.
+            // Tap: hourly forecast (asks for permission / retries if there's no data). Long press: refresh now.
             onClick = {
                 when {
                     vm.weatherStatus == WeatherStatus.NeedsPermission -> onRequestLocation()
@@ -1644,7 +1644,7 @@ private fun InfoPage(
                 .height(PRAYER_ROW_HEIGHT)
                 .padding(horizontal = 16.dp),
         )
-        // Her banka kendi satırında; adlar aynı genişlikte ki bakiyeler alt alta hizalansın.
+        // Each bank on its own row; names share the same width so the balances line up vertically.
         val labelWidth = vm.banks.maxOfOrNull { it.name.length } ?: 0
         for (slot in vm.banks) {
             key(slot.name) {
@@ -1664,7 +1664,7 @@ private fun InfoPage(
                 )
             }
         }
-        // Hiç banka kalmadıysa yeni hesap eklemenin tek yolu bu satır.
+        // If no banks are left, this row is the only way to add a new account.
         if (vm.banks.isEmpty()) {
             BasicText(
                 text = "+ Add bank account",
@@ -1684,8 +1684,8 @@ private fun InfoPage(
 }
 
 /**
- * Banka satırının menüsü: bağlı değilse bağlan, bakiye varsa eşikler; yenile, yeni hesap ekle ve kaldır.
- * Kaldır geri alınamaz (banka onayı da geri alınır) diye ilk dokunuşta onay ister.
+ * Bank row menu: connect if not connected, thresholds if there's a balance; refresh, add a new account and remove.
+ * Remove can't be undone (the bank consent is revoked too), so the first tap asks for confirmation.
  */
 @Composable
 private fun BankMenu(
@@ -1716,7 +1716,7 @@ private fun BankMenu(
     }
 }
 
-/** Eklenebilecek bankaların aranabilir listesi. */
+/** Searchable list of banks that can be added. */
 @Composable
 private fun AddBankDialog(
     load: suspend () -> List<String>,
@@ -1724,7 +1724,7 @@ private fun AddBankDialog(
     onDismiss: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
-    // null: yükleniyor, boş liste + hata: alınamadı.
+    // null: loading; empty list + error: failed to load.
     var banks by remember { mutableStateOf<List<String>?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -1821,7 +1821,7 @@ private fun AddBankDialog(
     }
 }
 
-/** Piyasa tablosu satırının menüsü: yenile, ekle, yukarı/aşağı taşı, kaldır (iki dokunuşla). */
+/** Market table row menu: refresh, add, move up/down, remove (with two taps). */
 @Composable
 private fun MarketMenu(
     label: String,
@@ -1838,7 +1838,7 @@ private fun MarketMenu(
     AnchoredMenu(anchor = anchor, onDismiss = onDismiss) {
         MenuRow(label = "Refresh", onClick = onRefresh) { MenuGlyph("↻") }
         MenuRow(label = "Add symbol", onClick = onAdd) { MenuGlyph("+") }
-        // Taşırken menü açık kalır ki art arda birkaç kez taşınabilsin.
+        // The menu stays open while moving so the row can be moved several times in a row.
         if (canMoveUp) MenuRow(label = "Move up", onClick = { onMove(-1) }) { MenuGlyph("↑") }
         if (canMoveDown) MenuRow(label = "Move down", onClick = { onMove(1) }) { MenuGlyph("↓") }
         MenuRow(
@@ -1850,8 +1850,8 @@ private fun MarketMenu(
 }
 
 /**
- * Sembol ekleme: arama kutusuna yazınca Yahoo'da arar (hisse, ETF, fon, döviz, emtia, kripto).
- * Arama boşken listeden çıkarılmış hazır satırlar (enflasyon, altın, kurlar) gösterilir.
+ * Adding a symbol: typing in the search box searches Yahoo (stocks, ETFs, funds, currencies, commodities, crypto).
+ * When the search is empty, built-in rows removed from the list (inflation, gold, FX rates) are shown.
  */
 @Composable
 private fun AddMarketDialog(
@@ -1874,7 +1874,7 @@ private fun AddMarketDialog(
             return@LaunchedEffect
         }
         searching = true
-        delay(350) // yazarken her harfte istek atmamak için
+        delay(350) // avoid sending a request on every keystroke
         try {
             results = search(query)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1984,8 +1984,8 @@ private fun AddMarketDialog(
 }
 
 /**
- * Önümüzdeki 24 saatin tahmini: saat, gök durumu, sıcaklık, yağış olasılığı, rüzgâr ve UV.
- * Günün değiştiği yerde ayraç olarak gün adı yazılır. Önbellekte saatlik veri yoksa (eski sürüm) yeniler.
+ * Forecast for the next 24 hours: time, sky condition, temperature, precipitation probability, wind and UV.
+ * Where the day changes, the day name is shown as a separator. Refreshes if the cache has no hourly data (old version).
  */
 @Composable
 private fun HourlyDialog(weather: Weather?, loading: Boolean, onRefresh: () -> Unit, onDismiss: () -> Unit) {
@@ -2022,7 +2022,7 @@ private fun HourlyDialog(weather: Weather?, loading: Boolean, onRefresh: () -> U
                 text = listOfNotNull(weather?.place, "Hourly").joinToString(" · "),
                 style = TextStyle(fontFamily = LauncherFont, fontWeight = FontWeight.Medium, color = Color.White, fontSize = 18.sp),
             )
-            // Sütun başlıkları
+            // Column headers
             Row(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                 BasicText("", Modifier.width(56.dp))
                 BasicText("", Modifier.width(34.dp))
@@ -2063,7 +2063,7 @@ private fun HourlyDialog(weather: Weather?, loading: Boolean, onRefresh: () -> U
                             BasicText(
                                 text = "${h.rain}%",
                                 modifier = Modifier.weight(1f),
-                                // Yağış olasılığı yüksekse göze çarpsın.
+                                // Make a high precipitation probability stand out.
                                 style = main.copy(
                                     textAlign = TextAlign.End,
                                     color = if (h.rain >= 50) Color(0xFF6FB6FF) else if (h.rain == 0) Color.White.copy(alpha = 0.4f) else Color.White,

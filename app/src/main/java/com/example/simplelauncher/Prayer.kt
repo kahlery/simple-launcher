@@ -20,7 +20,7 @@ data class PrayerTime(
     val at: Long,
 )
 
-/** Bugün ve yarının ezan vakitleri; hangi konum ve gün için çekildiği de saklanır. */
+/** Today's and tomorrow's prayer times; also stores which location and day they were fetched for. */
 @Immutable
 data class PrayerSchedule(
     val lat: Double,
@@ -32,8 +32,8 @@ data class PrayerSchedule(
 }
 
 /**
- * Ezan vakitlerini Aladhan'dan (API anahtarı gerekmez) Diyanet yöntemiyle çeker.
- * Yüksek enlemlerde yazın sabah/yatsı formülle hesaplanamadığı için yerel hesap yerine servis kullanılır.
+ * Fetches prayer times from Aladhan (no API key needed) using the Diyanet method.
+ * A service is used instead of a local calculation because at high latitudes Fajr/Isha can't be computed by formula in summer.
  */
 class PrayerRepository(context: Context) {
 
@@ -56,7 +56,7 @@ class PrayerRepository(context: Context) {
         }.getOrNull()
     }
 
-    /** Bugün için ve aşağı yukarı aynı yerde çekilmişse yeniden çekmeye gerek yok. */
+    /** No need to refetch if it was fetched today and at roughly the same place. */
     fun isFresh(schedule: PrayerSchedule, loc: Location): Boolean {
         if (schedule.day != LocalDate.now().toString()) return false
         val distance = FloatArray(1)
@@ -111,7 +111,7 @@ class PrayerRepository(context: Context) {
         const val KEY = "schedule_en"
         const val MAX_DISTANCE_M = 5_000f
 
-        // Güneş doğuşu ezan vakti olmadığı için yok.
+        // Sunrise is omitted since it is not a prayer time.
         val PRAYERS = listOf(
             "Fajr" to "Fajr",
             "Dhuhr" to "Dhuhr",

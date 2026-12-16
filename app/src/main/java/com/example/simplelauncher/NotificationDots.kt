@@ -7,15 +7,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Bildirimi olan uygulamaların paket adları; ana ekran bunlara kırmızı nokta koyar. */
+/** Package names of apps with notifications; the home screen puts a red dot on them. */
 object NotificationDots {
     var packages by mutableStateOf<Set<String>>(emptySet())
         internal set
 }
 
 /**
- * Sistemdeki bildirimleri izler. Kullanıcının "Bildirim erişimi" vermesi gerekir
- * (Ayarlar → Bildirimler → Cihaz ve uygulama bildirimleri).
+ * Watches system notifications. The user must grant "Notification access"
+ * (Settings → Notifications → Device & app notifications).
  */
 class NotificationDotService : NotificationListenerService() {
 
@@ -36,7 +36,7 @@ class NotificationDotService : NotificationListenerService() {
         val ranking = currentRanking
         NotificationDots.packages = active
             .filter { sbn ->
-                // Sürekli bildirimler (müzik, navigasyon…) ve nokta göstermesi kapalı kanallar sayılmaz.
+                // Ongoing notifications (music, navigation…) and channels with dots disabled don't count.
                 val ongoing = sbn.notification.flags and Notification.FLAG_ONGOING_EVENT != 0
                 val r = Ranking()
                 val badge = ranking == null || !ranking.getRanking(sbn.key, r) || r.canShowBadge()

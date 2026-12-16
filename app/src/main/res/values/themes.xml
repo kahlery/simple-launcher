@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Duvar kağıdı arkada görünür, Compose içeriği saydam çizilir -->
+    <!-- The wallpaper shows behind; Compose content is drawn transparent -->
     <style name="Theme.SimpleLauncher" parent="android:Theme.Material.Wallpaper.NoTitleBar">
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

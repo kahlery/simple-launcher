@@ -28,12 +28,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val bankHiddenPrefs = BankRepository.hiddenPrefs(application)
 
     /**
-     * Ana ekrandaki sıra: düz bir liste (paket adı ya da klasör anahtarı).
-     * Sayfa ve hücre konumu bu listeden hesaplanır.
+     * Home screen order: a flat list (package name or folder key).
+     * Page and cell positions are computed from this list.
      */
     val order = mutableStateListOf<String>()
 
-    /** Klasör anahtarı → klasör. Klasördeki uygulamalar [order] içinde ayrıca yer almaz. */
+    /** Folder key → folder. Apps inside a folder are not also listed in [order]. */
     val folders = mutableStateMapOf<String, Folder>()
 
     var weather by mutableStateOf(weatherRepo.cached())
@@ -44,12 +44,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val marketRepo = MarketRepository(application)
 
-    /** Enflasyon ve piyasa performans tablosu. */
+    /** Inflation and market performance table. */
     var markets by mutableStateOf(marketRepo.cached()?.let(marketRepo::arrange))
         private set
     private var marketJob: Job? = null
 
-    /** Piyasa verisini en fazla [MARKET_TTL_MS]'de bir yeniler; [force] kullanıcının isteğidir. */
+    /** Refreshes market data at most once every [MARKET_TTL_MS]; [force] means the user asked for it. */
     fun refreshMarkets(force: Boolean = false) {
         if (marketJob?.isActive == true) return
         val last = markets
@@ -60,18 +60,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "piyasa verisi alınamadı", e)
+                Log.w(TAG, "could not fetch market data", e)
             }
         }
     }
 
-    /** Tablo satırını listeden çıkarır. */
+    /** Removes a table row from the list. */
     fun removeMarket(label: String) {
         marketRepo.saveItems(marketRepo.items().filterNot { it.label == label })
         markets = marketRepo.arrange(markets)
     }
 
-    /** Satırı [delta] kadar yukarı (-1) ya da aşağı (+1) taşır. */
+    /** Moves a row up (-1) or down (+1) by [delta]. */
     fun moveMarket(label: String, delta: Int) {
         val items = marketRepo.items().toMutableList()
         val from = items.indexOfFirst { it.label == label }
@@ -86,10 +86,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun removedMarketDefaults(): List<MarketItem> = marketRepo.removedDefaults()
 
-    /** Yahoo sembolünü listenin sonuna ekler. */
+    /** Appends a Yahoo symbol to the end of the list. */
     fun addMarketSymbol(symbol: String) = addMarket(marketRepo.yahooItem(symbol))
 
-    /** Satırı listenin sonuna ekler ve yalnızca onun verisini çeker. */
+    /** Appends a row to the end of the list and fetches only its data. */
     fun addMarket(item: MarketItem) {
         if (marketRepo.items().any { it.label == item.label }) return
         marketRepo.saveItems(marketRepo.items() + item)
@@ -100,7 +100,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "${item.label} verisi alınamadı", e)
+                Log.w(TAG, "could not fetch ${item.label} data", e)
             }
         }
     }
@@ -108,7 +108,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var prayers by mutableStateOf(prayerRepo.cached())
         private set
 
-    /** Ana ekranda alt alta gösterilen bankalar; menüden eklenip kaldırılabilir. */
+    /** Banks shown stacked on the home screen; can be added and removed from the menu. */
     val banks = mutableStateListOf<BankSlot>().apply {
         BankRepository.loadBankList(application).forEach { add(newSlot(it)) }
     }
@@ -119,7 +119,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var apps by mutableStateOf<Map<String, AppEntry>>(emptyMap())
         private set
 
-    /** Home tuşuna basılınca artar; arayüz ilk sayfaya döner ve düzenleme modunu kapatır. */
+    /** Incremented when Home is pressed; the UI returns to the first page and exits edit mode. */
     var homeSignal by mutableIntStateOf(0)
         private set
 
@@ -177,7 +177,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val savedFolders = if (loaded) folders.toMap() else repo.loadFolders()
             loaded = true
 
-            // Klasörlerden silinen uygulamaları at; boş kalan klasörleri kaldır.
+            // Drop uninstalled apps from folders; remove folders left empty.
             val inFolder = HashSet<String>()
             val cleanFolders = LinkedHashMap<String, Folder>()
             for ((key, folder) in savedFolders) {
@@ -185,7 +185,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (kept.isNotEmpty()) cleanFolders[key] = folder.copy(apps = kept)
             }
 
-            // Silinenleri at, yeni yüklenenleri sona ekle (ilk açılışta alfabetik başlar).
+            // Drop uninstalled apps, append newly installed ones (starts alphabetical on first launch).
             val kept = savedOrder.filter {
                 if (isFolderKey(it)) it in cleanFolders else it in installed && it !in inFolder
             }.distinct()
@@ -210,7 +210,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Sürüklenen uygulamayı listede yeni yerine taşır; diğerleri kayarak yer açar. */
+    /** Moves the dragged app to its new position in the list; the others slide aside to make room. */
     fun move(pkg: String, toIndex: Int) {
         val from = order.indexOf(pkg)
         if (from < 0 || order.isEmpty()) return
@@ -223,8 +223,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun commitOrder() = save()
 
     /**
-     * Sürüklenen uygulamayı hedefin üstüne bırakır: hedef klasörse içine eklenir,
-     * uygulamaysa ikisinden yeni bir klasör oluşur. Yeni klasörün anahtarını döner.
+     * Drops the dragged app onto the target: if the target is a folder it is added to it,
+     * if it's an app a new folder is created from the two. Returns the new folder's key.
      */
     fun merge(dragKey: String, targetKey: String): String? {
         if (isFolderKey(dragKey) || dragKey == targetKey || dragKey !in order) return null
@@ -247,7 +247,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return key
     }
 
-    /** Klasör içinde sürüklenen uygulamayı yeni yerine taşır; kaydetmek için [commitOrder]. */
+    /** Moves an app dragged inside a folder to its new position; call [commitOrder] to save. */
     fun moveInFolder(key: String, pkg: String, toIndex: Int) {
         val folder = folders[key] ?: return
         val from = folder.apps.indexOf(pkg)
@@ -266,7 +266,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         save()
     }
 
-    /** Uygulamayı klasörden çıkarıp ana ekranda klasörün hemen arkasına koyar. */
+    /** Removes the app from the folder and places it right after the folder on the home screen. */
     fun removeFromFolder(key: String, pkg: String) {
         val folder = folders[key] ?: return
         val rest = folder.apps - pkg
@@ -281,7 +281,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         save()
     }
 
-    /** Klasörü dağıtır; içindeki uygulamalar klasörün yerine sırayla yerleşir. */
+    /** Dissolves the folder; its apps take the folder's place, in order. */
     fun dissolveFolder(key: String) {
         val folder = folders.remove(key) ?: return
         val index = order.indexOf(key)
@@ -298,7 +298,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         apps[pkg]?.let { repo.launch(it) }
     }
 
-    /** Uzun basma menüsündeki kısayollar; IPC ve ikon yükleme olduğu için arka planda okunur. */
+    /** Shortcuts for the long-press menu; read in the background since it involves IPC and icon loading. */
     suspend fun shortcuts(pkg: String): List<AppShortcut> {
         val entry = apps[pkg] ?: return emptyList()
         return withContext(Dispatchers.IO) { repo.shortcuts(entry) }
@@ -311,8 +311,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Konumu alıp hava durumunu ve ezan vakitlerini yeniler. [force] yoksa hava durumu yeterince yeni ve
-     * ezan vakitleri bugüne aitse bir şey yapmaz. Konum değiştiyse ezan vakitleri yeniden çekilir.
+     * Gets the location and refreshes the weather and prayer times. Without [force], does nothing if the weather is
+     * recent enough and the prayer times are for today. If the location changed, prayer times are refetched.
      */
     fun refreshWeather(force: Boolean = false) {
         if (!locationSource.hasPermission()) {
@@ -356,17 +356,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Eski vakitler gösterilmeye devam eder; bir sonraki yenilemede tekrar denenir.
+                    // The old times keep being shown; retried on the next refresh.
                 }
             }
         }
     }
 
     /**
-     * Tüm bankaların bakiyesini yeniler. PSD2 kullanıcı başında değilken günde 4 çekmeye izin verdiği için
-     * [force] yoksa en fazla 6 saatte bir çeker. [force] her zaman kullanıcının kendi isteğidir
-     * (uzun basma, tekrar dene, yeni bağlantı); bu yüzden banka sınırına sayılmasın diye
-     * istek "kullanıcı ekranda" olarak işaretlenir.
+     * Refreshes the balances of all banks. Since PSD2 allows 4 fetches per day while the user is not present,
+     * without [force] it fetches at most once every 6 hours. [force] is always the user's own request
+     * (long press, retry, new connection), so the request is marked as "user present" so that it
+     * doesn't count against the bank's limit.
      */
     fun refreshBank(force: Boolean = false) {
         banks.forEach { refreshBank(it, force) }
@@ -394,7 +394,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         } catch (e: BankSessionExpired) {
                             BankStatus.Expired
                         } catch (e: Exception) {
-                            Log.w(TAG, "${repo.bank} bakiyesi alınamadı", e)
+                            Log.w(TAG, "could not fetch ${repo.bank} balance", e)
                             BankStatus.Failed
                         }
                     }
@@ -404,7 +404,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Banka onay sayfasının adresini hazırlar; hazır olunca [onUrl] ile açılır. */
+    /** Prepares the bank consent page URL; once ready it is opened via [onUrl]. */
     fun connectBank(slot: BankSlot, onUrl: (url: String, redirect: String) -> Unit) {
         val repo = slot.repo
         if (!repo.configured) return
@@ -416,13 +416,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "${repo.bank} onayı başlatılamadı", e)
+                Log.w(TAG, "could not start ${repo.bank} consent", e)
                 slot.status = BankStatus.Failed
             }
         }
     }
 
-    /** Onay sayfası oturumu kurunca (launcher o sırada açık olsa bile) o bankanın bakiyesini hemen çek. */
+    /** When the consent page sets up the session (even if the launcher is open at the time), fetch that bank's balance right away. */
     private fun newSlot(bank: String): BankSlot {
         val slot = BankSlot(BankRepository(getApplication(), bank))
         slot.unwatch = slot.repo.onSessionChanged { refreshBank(slot, force = true) }
@@ -431,7 +431,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun saveBankList() = BankRepository.saveBankList(getApplication(), banks.map { it.name })
 
-    /** Yeni bankayı listenin sonuna ekler (zaten varsa onu döner); bağlanmak için onayı ayrıca başlatılır. */
+    /** Appends a new bank to the list (returns the existing one if present); consent to connect is started separately. */
     fun addBank(bank: String): BankSlot {
         banks.firstOrNull { it.name == bank }?.let { return it }
         val slot = newSlot(bank)
@@ -441,7 +441,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return slot
     }
 
-    /** Bankayı listeden çıkarır, onayını geri alır, bakiye ve eşik kayıtlarını siler. */
+    /** Removes the bank from the list, revokes its consent, and deletes its balance and threshold records. */
     fun removeBank(slot: BankSlot) {
         slot.job?.cancel()
         slot.unwatch?.invoke()
@@ -457,12 +457,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "${slot.name} kaldırılamadı", e)
+                Log.w(TAG, "could not remove ${slot.name}", e)
             }
         }
     }
 
-    /** "Ekle" listesi için Enable Banking'in desteklediği bankalar (zaten ekli olanlar hariç). */
+    /** Banks supported by Enable Banking for the "Add" list (excluding ones already added). */
     suspend fun availableBanks(): List<String> {
         val repo = banks.firstOrNull()?.repo ?: BankRepository(getApplication(), "")
         val added = banks.map { it.name }.toSet()
@@ -476,7 +476,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val thresholdPrefs = application.getSharedPreferences("bank_thresholds", android.content.Context.MODE_PRIVATE)
 
-    /** Banka + para birimi başına renk eşikleri; anahtar "Banka|EUR". */
+    /** Color thresholds per bank + currency; key is "Bank|EUR". */
     val thresholds = mutableStateMapOf<String, Thresholds>().apply {
         for ((key, raw) in thresholdPrefs.all) {
             val json = runCatching { org.json.JSONObject(raw as String) }.getOrNull() ?: continue
@@ -524,7 +524,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 }
 
-/** Ana ekrandaki bir banka satırının durumu. */
+/** State of a bank row on the home screen. */
 class BankSlot(val repo: BankRepository) {
     val name: String get() = repo.bank
     var balance by mutableStateOf(repo.cached())

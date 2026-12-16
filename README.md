@@ -1,67 +1,67 @@
 # SimpleLauncher
 
-Çekmecesiz, iPhone tarzı Android launcher (Kotlin + Jetpack Compose).
+A drawer-less, iPhone-style Android launcher (Kotlin + Jetpack Compose).
 
-- Tüm uygulamalar ana ekranda, dikey kaydırılan tek bir ızgarada (ekranda 7 satır görünür, fazlası aşağıda).
-- Uzun bas → ikonlar titrer (düzenleme modu), ikonu parmakla sürükle; diğerleri kayarak yer açar.
-- Sürüklerken ekranın üst/alt kenarına gelince liste kendiliğinden kayar.
-- Liste en üstteyken herhangi bir yerden aşağı kaydır → bildirim paneli açılır. Home tuşu listeyi en üste döndürür.
-- Düzenleme modunda ikonun sol üstündeki "−" → sistem silme onayı açılır; onaylayınca uygulama tamamen silinir ve ana ekrandan kalkar.
-- Yeni uygulama yüklenince otomatik olarak son boş yere eklenir.
-- Düzenleme modundan çıkmak: boş bir yere dokun, Geri tuşu veya Home tuşu.
-- **Klasör:** düzenleme modunda bir uygulamayı başka bir uygulamanın tam ortasına sürükle (hedef büyür), bırak → klasör oluşur ve isim vermek için açılır. Var olan bir klasörün üstüne bırakınca içine eklenir.
-- Klasöre dokun → açılır; üstteki isme dokunup değiştirebilirsin. İçinde uzun basıp sürükle → sırala; panelin dışına sürükleyip bırak → klasörden çıkar. Düzenleme modunda klasörün "−" düğmesi klasörü dağıtır (uygulamalar silinmez).
-- **Hava durumu şeridi:** en üstte ince, satır genişliğinde; tek renk ikon + yazı (sıcaklık, durum, en yüksek/en düşük, UV indeksi, rüzgâr, şehir). Veri Open-Meteo'dan gelir (anahtar gerekmez), yaklaşık konum kullanılır. Dokununca yenilenir; izin yoksa izin ister.
-- **Ezan vakti sayacı:** hava durumu şeridinin altında bir sonraki ezan vakti ve kalan süre (saniye saniye). Vakitler Aladhan'dan Diyanet yöntemiyle (method 13) bugün+yarın için çekilir; gün dönünce ya da konum 5 km'den fazla değişince yeniden çekilir.
-- Tüm yazılar JetBrains Mono (SIL OFL lisansı: `licenses/JetBrainsMono-OFL.txt`).
-- Yerleşim (sıra ve klasörler) cihazda saklanır.
+- All apps live on the home screen in a single vertically scrolling grid (7 rows visible on screen, the rest below).
+- Long press → icons jiggle (edit mode); drag an icon with your finger and the others slide aside to make room.
+- While dragging, the list scrolls automatically when you reach the top/bottom edge of the screen.
+- When the list is at the top, swipe down anywhere → the notification shade opens. The Home button scrolls the list back to the top.
+- In edit mode, the "−" at the top left of an icon → the system uninstall confirmation opens; once confirmed, the app is fully uninstalled and removed from the home screen.
+- Newly installed apps are automatically added to the last empty slot.
+- To leave edit mode: tap an empty spot, or press Back or Home.
+- **Folders:** in edit mode, drag an app onto the exact center of another app (the target grows), release → a folder is created and opens so you can name it. Dropping onto an existing folder adds the app to it.
+- Tap a folder → it opens; tap the name at the top to rename it. Inside, long press and drag → reorder; drag out of the panel and release → remove from the folder. In edit mode, a folder's "−" button dissolves the folder (the apps are not uninstalled).
+- **Weather strip:** thin, row-wide strip at the very top; monochrome icon + text (temperature, condition, high/low, UV index, wind, city). Data comes from Open-Meteo (no key needed) using approximate location. Tap to refresh; asks for permission if it hasn't been granted.
+- **Prayer time countdown:** below the weather strip, the next prayer time and the time remaining (to the second). Times are fetched from Aladhan using the Diyanet method (method 13) for today and tomorrow; they are refetched when the day changes or the location moves by more than 5 km.
+- All text uses JetBrains Mono (SIL OFL license: `licenses/JetBrainsMono-OFL.txt`).
+- The layout (order and folders) is stored on the device.
 
-## Çalıştırma
+## Running
 
-1. Android Studio'da **Open** ile `SimpleLauncher` klasörünü aç, Gradle sync bitsin.
-2. Pixel 9a'da Geliştirici seçenekleri → USB hata ayıklamayı aç, telefonu bağla, **Run**.
-3. Telefonda: Ayarlar → Uygulamalar → Varsayılan uygulamalar → **Ana ekran uygulaması** → "Launcher".
-   (Home tuşuna basınca da seçim penceresi çıkabilir.)
+1. In Android Studio, use **Open** on the `SimpleLauncher` folder and wait for the Gradle sync to finish.
+2. On a Pixel 9a, enable Developer options → USB debugging, connect the phone, and press **Run**.
+3. On the phone: Settings → Apps → Default apps → **Home app** → "Launcher".
+   (A chooser may also appear when you press the Home button.)
 
-Eski launcher'a dönmek için aynı yerden Pixel Launcher'ı seç.
+To go back to the old launcher, pick Pixel Launcher in the same place.
 
-## Ayarlar
+## Settings
 
-`HomeScreen.kt` dosyasının başında `COLUMNS` ve `ROWS` ile ızgara boyutunu değiştirebilirsin (şu an 5x7).
+Change the grid size with `COLUMNS` and `ROWS` at the top of `HomeScreen.kt` (currently 5x7).
 
-## Bilinen eksikler
+## Known limitations
 
-Widget, ikon paketi, iş profili uygulamaları ve uygulama kısayol menüleri yok.
+No widgets, icon packs, work profile apps or app shortcut menus.
 
-## Banka bakiyeleri (Enable Banking)
+## Bank balances (Enable Banking)
 
-Ezan vaktinin altında her banka için bir satır bakiyeyi Enable Banking üzerinden (PSD2, yalnızca okuma) gösterir
-(varsayılan: Revolut, Wise). Bir bankada birden fazla hesap varsa (Revolut/Wise'ta her para birimi ayrı hesaptır)
-hepsi aynı satırda yan yana yazılır (`Wise €310.55 · $45.00`); bakiyesi sıfır olan hesaplar gösterilmez.
+Below the prayer time, shows one balance row per bank via Enable Banking (PSD2, read-only)
+(default: Revolut, Wise). If a bank has more than one account (on Revolut/Wise each currency is a separate account),
+they are all shown side by side on the same row (`Wise €310.55 · $45.00`); accounts with a zero balance are hidden.
 
-Bir banka satırına dokununca menü açılır:
-- **Connect / Reconnect**: bağlı değilse ya da onay süresi dolduysa bankanın onay sayfasını açar.
-- **Thresholds**: para birimi başına renk eşikleri ve bakiyeleri gizleme.
-- **Refresh**: o bankayı hemen yeniler (uzun basmak da aynısını yapar).
-- **Add account**: Enable Banking'in desteklediği bankalardan birini seçip ekler, onay sayfası hemen açılır.
-- **Remove**: bankayı ana ekrandan kaldırır, Enable Banking'deki onayı geri alır ve kayıtlarını siler
-  (iki kez dokunmak gerekir).
+Tapping a bank row opens a menu:
+- **Connect / Reconnect**: opens the bank's consent page if not connected or if the consent has expired.
+- **Thresholds**: per-currency color thresholds and hiding balances.
+- **Refresh**: refreshes that bank right away (a long press does the same).
+- **Add account**: pick one of the banks supported by Enable Banking and add it; the consent page opens immediately.
+- **Remove**: removes the bank from the home screen, revokes the consent at Enable Banking and deletes its records
+  (requires two taps).
 
-Hiç banka kalmazsa yerinde "+ Add bank account" satırı görünür. Bakiyeler kendiliğinden en fazla 6 saatte bir
-yenilenir (PSD2, kullanıcı başında değilken hesap başına günde 4 çekmeye izin verir).
+If no banks are left, a "+ Add bank account" row appears in their place. Balances refresh automatically at most once
+every 6 hours (PSD2 allows 4 fetches per account per day while the user is not present).
 
-Bir kerelik kurulum:
+One-time setup:
 
-1. https://enablebanking.com adresinde hesap aç, Control Panel → **Applications** → yeni uygulama:
+1. Create an account at https://enablebanking.com, then Control Panel → **Applications** → new application:
    - Environment: **Production**
-   - Redirect URL: `https://localhost/callback` (açılmaz, launcher yakalar)
-   - Anahtarı tarayıcıda oluşturup `.pem` dosyasını indir.
-2. Uygulamada **Activate by linking accounts** ile göstermek istediğin banka hesaplarını bağla (ücretsiz kısıtlı
-   mod yalnızca burada bağlanan hesaplara izin verir; sonradan launcher'dan eklenecek bankalar da burada bağlı olmalı).
-3. `.pem` dosyasını `secrets/enablebanking.pem` olarak koy, `secrets.properties.example` dosyasını
-   `secrets.properties` olarak kopyala ve `ENABLE_BANKING_APP_ID` alanına uygulamanın kimliğini yaz.
-   İlk açılışta gösterilecek bankalar `ENABLE_BANKING_ASPSPS` ile seçilir (varsayılan `Revolut,Wise`).
-   İkisi de `.gitignore` içinde, repoya girmez.
-4. Yeniden derle ve kur; ana ekranda her bankanın satırına dokunup **Connect** ile onay ver.
+   - Redirect URL: `https://localhost/callback` (it never loads; the launcher intercepts it)
+   - Generate the key in the browser and download the `.pem` file.
+2. In the application, use **Activate by linking accounts** to link the bank accounts you want to show (the free
+   restricted mode only allows accounts linked here; banks you add later from the launcher must also be linked here).
+3. Put the `.pem` file at `secrets/enablebanking.pem`, copy `secrets.properties.example` to
+   `secrets.properties` and put the application ID in `ENABLE_BANKING_APP_ID`.
+   The banks shown on first launch are selected with `ENABLE_BANKING_ASPSPS` (default `Revolut,Wise`).
+   Both are in `.gitignore` and never get committed.
+4. Rebuild and install; on the home screen, tap each bank's row and grant consent with **Connect**.
 
-Onay süresi dolunca (en fazla 180 gün) satır "access expired" der; menüden **Reconnect** ile yeniden onayla.
+When the consent expires (after at most 180 days) the row says "access expired"; re-authorize with **Reconnect** from the menu.

@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Enable Banking (banka bakiyeleri) anahtarları: repoya girmeyen secrets.properties'ten okunur.
+// Enable Banking (bank balances) keys: read from secrets.properties, which is not committed.
 val secrets = Properties().apply {
     rootProject.file("secrets.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
@@ -36,8 +36,8 @@ android {
             "EB_REDIRECT_URL",
             "\"${secret("ENABLE_BANKING_REDIRECT_URL", "https://example.com/simplelauncher/callback")}\"",
         )
-        // İlk açılışta ana ekranda gösterilecek bankalar (Enable Banking'deki adlarıyla, bu sırayla);
-        // sonrasında liste launcher'dan, banka satırının menüsüyle değiştirilir.
+        // Banks shown on the home screen on first launch (by their Enable Banking names, in this order);
+        // afterwards the list is changed from the launcher, via the bank row's menu.
         buildConfigField("String", "EB_ASPSPS", "\"${secret("ENABLE_BANKING_ASPSPS", "Revolut,Wise")}\"")
         buildConfigField("String", "EB_ASPSP_COUNTRY", "\"${secret("ENABLE_BANKING_COUNTRY", "DE")}\"")
     }

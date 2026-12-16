@@ -15,11 +15,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Banka onay sayfasını gösterir. Onaydan sonra banka, kayıtlı yönlendirme adresine gider;
- * o adres hiç açılmadan yakalanır ve oturum burada kurulur.
+ * Shows the bank's consent page. After consent, the bank navigates to the registered redirect URL;
+ * that URL is intercepted before it ever loads and the session is set up here.
  *
- * Kendi görevinde (task) çalışır: banka onayı kendi uygulamasında istediğinde kullanıcı
- * ana ekrana dönse bile sayfa kapanmaz, onay gelince arka planda tamamlanır.
+ * Runs in its own task: when the bank asks for consent in its own app, the page stays open even if
+ * the user goes back to the home screen, and completes in the background once consent arrives.
  */
 class BankAuthActivity : Activity() {
 
@@ -43,7 +43,7 @@ class BankAuthActivity : Activity() {
                     complete(url)
                     return true
                 }
-                // Banka onayı kendi uygulamasında istiyorsa (intent://, n26:// gibi) onu aç.
+                // If the bank wants consent in its own app (intent://, n26:// etc.), open that.
                 if (url.scheme != "http" && url.scheme != "https") {
                     runCatching {
                         startActivity(
@@ -60,7 +60,7 @@ class BankAuthActivity : Activity() {
         if (savedInstanceState == null) web.loadUrl(intent.getStringExtra(EXTRA_URL).orEmpty())
     }
 
-    /** Sayfa açıkken başka bir banka bağlanmak istenirse aynı ekranda onun onayına geçilir. */
+    /** If another bank is connected while the page is open, switch to its consent on the same screen. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val url = intent.getStringExtra(EXTRA_URL) ?: return
@@ -82,7 +82,7 @@ class BankAuthActivity : Activity() {
         val bank = bank
         val code = url.getQueryParameter("code")
         if (code == null) {
-            Log.w(TAG, "$bank onayı kodsuz döndü: ${url.getQueryParameter("error")}")
+            Log.w(TAG, "$bank consent returned without a code: ${url.getQueryParameter("error")}")
             finish()
             return
         }
@@ -90,9 +90,9 @@ class BankAuthActivity : Activity() {
             try {
                 BankRepository(applicationContext, bank).completeAuth(code, url.getQueryParameter("state"))
             } catch (e: Exception) {
-                Log.w(TAG, "$bank oturumu açılamadı", e)
+                Log.w(TAG, "$bank session could not be opened", e)
             }
-            // Ana ekrana dön; launcher oturumu görünce bakiyeyi çeker.
+            // Return to the home screen; the launcher fetches the balance once it sees the session.
             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName))
             finish()
         }
@@ -110,7 +110,7 @@ class BankAuthActivity : Activity() {
         private const val EXTRA_REDIRECT = "redirect"
         private const val EXTRA_BANK = "bank"
 
-        /** Onay sayfası açık olan banka; aynı banka için yenisi yerine o öne getirilir. */
+        /** The bank whose consent page is open; for the same bank it is brought to front instead of opening a new one. */
         var pending: String? = null
             private set
 
