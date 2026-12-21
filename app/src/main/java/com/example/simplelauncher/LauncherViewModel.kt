@@ -2,6 +2,7 @@ package com.example.simplelauncher
 
 import android.app.Application
 import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
 import android.os.UserHandle
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -153,6 +154,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             refresh()
         }
 
+        override fun onShortcutsChanged(
+            packageName: String,
+            shortcuts: MutableList<ShortcutInfo>,
+            user: UserHandle,
+        ) {
+            if (repo.hasPinned(packageName)) refresh()
+        }
+
         override fun onPackagesUnavailable(
             packageNames: Array<out String>,
             user: UserHandle,
@@ -164,6 +173,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         repo.register(callback)
+        AppRepository.onPinnedChanged = { refresh() }
         refresh()
         refreshWeather()
         refreshBank()
@@ -172,7 +182,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refresh() {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            val installed = withContext(Dispatchers.Default) { repo.loadInstalled() }
+            // Apps (by package name) + pinned shortcuts (by "shortcut:pkg/id"); both are home screen items.
+            val installed = withContext(Dispatchers.Default) {
+                val appsOnly = repo.loadInstalled()
+                appsOnly + repo.loadPinned(appsOnly)
+            }
             val savedOrder = if (loaded) order.toList() else repo.loadOrder()
             val savedFolders = if (loaded) folders.toMap() else repo.loadFolders()
             loaded = true
@@ -192,9 +206,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val keptSet = kept.toSet()
             val orphanFolders = cleanFolders.keys.filter { it !in keptSet }
             val added = installed.values
-                .filter { it.packageName !in keptSet && it.packageName !in inFolder }
+                .filter { it.key !in keptSet && it.key !in inFolder }
                 .sortedBy { it.label.lowercase() }
-                .map { it.packageName }
+                .map { it.key }
             val merged = kept + orphanFolders + added
 
             apps = installed
@@ -294,8 +308,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         save()
     }
 
-    fun launch(pkg: String) {
-        apps[pkg]?.let { repo.launch(it) }
+    fun launch(key: String) {
+        val entry = apps[key] ?: return
+        if (entry.shortcutId != null) repo.launchPinned(entry) else repo.launch(entry)
+    }
+
+    /** Removes a pinned shortcut from the home screen (or its folder) and unpins it; nothing is uninstalled. */
+    fun removeShortcut(key: String) {
+        if (!isShortcutKey(key)) return
+        order.remove(key)
+        for ((folderKey, folder) in folders.toMap()) {
+            if (key !in folder.apps) continue
+            val rest = folder.apps - key
+            if (rest.isEmpty()) {
+                folders.remove(folderKey)
+                order.remove(folderKey)
+            } else {
+                folders[folderKey] = folder.copy(apps = rest)
+            }
+        }
+        apps = apps - key
+        save()
+        viewModelScope.launch(Dispatchers.IO) { repo.removePinned(key) }
     }
 
     /** Shortcuts for the long-press menu; read in the background since it involves IPC and icon loading. */
@@ -306,8 +340,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun startShortcut(shortcut: AppShortcut) = repo.startShortcut(shortcut)
 
-    fun openAppInfo(pkg: String) {
-        apps[pkg]?.let { repo.openAppInfo(it) }
+    fun openAppInfo(key: String) {
+        (apps[packageOfKey(key)] ?: apps[key])?.let { repo.openAppInfo(it) }
     }
 
     /**
@@ -512,6 +546,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         repo.unregister(callback)
+        AppRepository.onPinnedChanged = null
         banks.forEach { it.unwatch?.invoke() }
     }
 

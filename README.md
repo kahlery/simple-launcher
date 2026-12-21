@@ -7,7 +7,8 @@ A drawer-less, iPhone-style Android launcher (Kotlin + Jetpack Compose).
 - While dragging, the list scrolls automatically when you reach the top/bottom edge of the screen.
 - When the list is at the top, swipe down anywhere → the notification shade opens. The Home button scrolls the list back to the top.
 - In edit mode, the "−" at the top left of an icon → the system uninstall confirmation opens; once confirmed, the app is fully uninstalled and removed from the home screen.
-- Newly installed apps are automatically added to the last empty slot.
+- Newly installed apps are automatically added to the last empty slot. Chrome-installed web apps (WebAPKs) are real apps and show up the same way.
+- **Pinned shortcuts:** Chrome's "Add to Home screen" (and "Install app" for sites that don't get a WebAPK), and any app's "add shortcut to home screen", are accepted and placed in the last empty slot. They can be dragged, reordered and put into folders like apps. In edit mode (or from the long-press menu, "Remove from home"), the "−" only removes the shortcut from the home screen and unpins it; nothing is uninstalled. Shortcuts whose app is uninstalled, or that the app withdraws, disappear automatically. This only works while this launcher is the default Home app (Android only lets the default launcher receive, read and open pinned shortcuts).
 - To leave edit mode: tap an empty spot, or press Back or Home.
 - **Folders:** in edit mode, drag an app onto the exact center of another app (the target grows), release → a folder is created and opens so you can name it. Dropping onto an existing folder adds the app to it.
 - Tap a folder → it opens; tap the name at the top to rename it. Inside, long press and drag → reorder; drag out of the panel and release → remove from the folder. In edit mode, a folder's "−" button dissolves the folder (the apps are not uninstalled).
@@ -31,7 +32,7 @@ Change the grid size with `COLUMNS` and `ROWS` at the top of `HomeScreen.kt` (cu
 
 ## Known limitations
 
-No widgets, icon packs, work profile apps or app shortcut menus.
+No widgets, icon packs or work profile apps. Pinned shortcuts need this launcher to be the default Home app; while it isn't, they still show (with their saved icon) but can't be opened. Shortcuts pinned to another launcher before switching are not imported.
 
 ## Bank balances (Enable Banking)
 

@@ -156,6 +156,8 @@ fun HomeScreen(
     val folders = vm.folders
     val density = LocalDensity.current
     val dots = NotificationDots.packages
+    // A pinned shortcut is only taken off the home screen (and unpinned); an app goes to the uninstall dialog.
+    val removeItem: (String) -> Unit = { key -> if (isShortcutKey(key)) vm.removeShortcut(key) else onRemoveApp(key) }
 
     val scroll = rememberScrollState()
 
@@ -514,7 +516,7 @@ fun HomeScreen(
                                             }
                                         },
                                         onRemove = {
-                                            if (folder != null) vm.dissolveFolder(itemKey) else onRemoveApp(itemKey)
+                                            if (folder != null) vm.dissolveFolder(itemKey) else removeItem(itemKey)
                                         },
                                     ) {
                                         ItemIcon(itemKey, apps, folders, Modifier.fillMaxSize())
@@ -581,7 +583,7 @@ fun HomeScreen(
                     editMode = folderEditMode,
                     onEditModeChange = { folderEditMode = it },
                     onRename = { vm.renameFolder(folderKey, it) },
-                    onRemove = onRemoveApp,
+                    onRemove = removeItem,
                     onShowMenu = { pkg, anchor -> menu = AppMenuState(pkg, anchor, folderKey) },
                     onHideMenu = { menu = null },
                     onLaunch = {
@@ -749,6 +751,7 @@ fun HomeScreen(
                 anchor = m.anchor,
                 shortcuts = shortcuts,
                 inFolder = m.folderKey != null,
+                isShortcut = isShortcutKey(m.pkg),
                 onDismiss = { menu = null },
                 onShortcut = {
                     menu = null
@@ -765,7 +768,7 @@ fun HomeScreen(
                 },
                 onUninstall = {
                     menu = null
-                    onRemoveApp(m.pkg)
+                    removeItem(m.pkg)
                 },
             )
         }
@@ -1317,6 +1320,7 @@ private fun AppMenu(
     anchor: Rect,
     shortcuts: List<AppShortcut>,
     inFolder: Boolean,
+    isShortcut: Boolean,
     onDismiss: () -> Unit,
     onShortcut: (AppShortcut) -> Unit,
     onAppInfo: () -> Unit,
@@ -1342,7 +1346,7 @@ private fun AppMenu(
         }
         MenuRow(label = "App info", onClick = onAppInfo) { MenuGlyph("i") }
         if (inFolder) MenuRow(label = "Remove from folder", onClick = onTakeOut) { MenuGlyph("↗") }
-        MenuRow(label = "Uninstall", onClick = onUninstall, color = DANGER_RED) { MenuGlyph("×", DANGER_RED) }
+        MenuRow(label = if (isShortcut) "Remove from home" else "Uninstall", onClick = onUninstall, color = DANGER_RED) { MenuGlyph("×", DANGER_RED) }
     }
 }
 
