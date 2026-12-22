@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +91,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import android.os.SystemClock
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -124,6 +127,9 @@ private const val REORDER_DELAY_MS = 180L
 private const val FOLDER_COLUMNS = 4
 private const val MENU_ANIM_MS = 150
 private const val FOLDER_ANIM_MS = 220
+// How long an app dragged inside a folder must stay outside the panel before the folder closes and the drag moves
+// to the home grid.
+private const val DRAG_OUT_DELAY_MS = 300L
 private val FOLDER_CELL_HEIGHT = 92.dp
 
 // Minimum heights of the weather, prayer time and bank rows above the grid, which scroll with the list.
@@ -183,6 +189,8 @@ fun HomeScreen(
     // Menu for the tapped row of the market table, and the "add symbol" list.
     var marketMenu by remember { mutableStateOf<Pair<String, Rect>?>(null) }
     var addingMarket by remember { mutableStateOf(false) }
+    // Home screen settings (which top rows are shown, prayer method, units): long-press a top row or an empty spot.
+    var showSettings by remember { mutableStateOf(false) }
     val bannerPager = rememberPagerState { 2 }
     // The strip pages' own vertical scroll states.
     val infoScroll = rememberScrollState()
@@ -190,9 +198,10 @@ fun HomeScreen(
 
     BackHandler(
         enabled = editMode || openFolder != null || menu != null || thresholdSlot != null ||
-            bankMenu != null || addingBank || marketMenu != null || addingMarket || showHourly,
+            bankMenu != null || addingBank || marketMenu != null || addingMarket || showHourly || showSettings,
     ) {
         when {
+            showSettings -> showSettings = false
             showHourly -> showHourly = false
             addingMarket -> addingMarket = false
             marketMenu != null -> marketMenu = null
@@ -218,6 +227,7 @@ fun HomeScreen(
             marketMenu = null
             addingMarket = false
             showHourly = false
+            showSettings = false
             if (bannerPager.currentPage != 0) bannerPager.animateScrollToPage(0)
             if (scroll.value != 0) scroll.animateScrollTo(0)
         }
@@ -315,6 +325,31 @@ fun HomeScreen(
         return Rect(topLeft, Size(cellW.toFloat(), cellH.toFloat()))
     }
 
+    // An app dragged out of the open folder: the folder closes and the same finger keeps dragging it on the home
+    // grid. The root Box's pointer handler follows the finger from then on (it sees the whole gesture).
+    var handoffKey by remember { mutableStateOf<String?>(null) }
+    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    // Root coordinates → the grid's local coordinates (what [pointer] uses).
+    fun rootToGrid(p: Offset): Offset {
+        val coords = gridCoords?.takeIf { it.isAttached } ?: return p
+        return p - coords.positionInRoot()
+    }
+
+    // End of a home grid drag: drop onto an app/folder (merge) or into the cell under the finger, then save.
+    fun finishDrag(itemKey: String, released: Boolean) {
+        val target = dropTarget
+        draggedKey = null
+        val mergeKey = target?.mergeKey
+        if (released && mergeKey != null) {
+            // If a new folder was created, open it right away so it can be named.
+            vm.merge(itemKey, mergeKey)?.let { openFolderKey = it }
+        } else if (target != null) {
+            vm.move(itemKey, target.index)
+        }
+        vm.commitOrder()
+    }
+
     val swipePx = with(density) { 48.dp.toPx() }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var lastDown by remember { mutableStateOf(Offset.Zero) }
@@ -334,6 +369,35 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { rootSize = it }
+            .onGloballyPositioned { rootCoords = it }
+            // Continues a drag that started inside a folder once the folder has closed (see [handoffKey]).
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var released = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (handoffKey == null) {
+                                if (!change.pressed) break
+                                continue
+                            }
+                            change.consume()
+                            if (!change.pressed) {
+                                released = true
+                                break
+                            }
+                            rootCoords?.takeIf { it.isAttached }?.let { pointer = rootToGrid(it.localToRoot(change.position)) }
+                        }
+                    } finally {
+                        handoffKey?.let { key ->
+                            handoffKey = null
+                            finishDrag(key, released)
+                        }
+                    }
+                }
+            }
             // When the list is at the top, swiping down anywhere opens the notification shade.
             // If the list is scrolled down, the same gesture scrolls the list up.
             .pointerInput(Unit) {
@@ -342,7 +406,12 @@ fun HomeScreen(
                     lastDown = down.position
                     if (scroll.value != 0) return@awaitEachGesture
                     // If the strip's content is scrolled, a swipe down first scrolls it back instead of opening the notification shade.
-                    val bannerScroll = if (bannerPager.currentPage == 0) infoScroll else tableScroll
+                    val infoShown = vm.showWeather || vm.showPrayer || vm.showBanks
+                    val bannerScroll = when {
+                        infoShown && vm.showMarkets -> if (bannerPager.currentPage == 0) infoScroll else tableScroll
+                        infoShown -> infoScroll
+                        else -> tableScroll
+                    }
                     if (bannerScroll.value != 0) return@awaitEachGesture
                     while (true) {
                         val event = awaitPointerEvent()
@@ -374,7 +443,27 @@ fun HomeScreen(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             if (scroll.isScrollInProgress) return@awaitEachGesture
                             val hit = hitIndex(down.position)
-                            if (hit < 0) return@awaitEachGesture
+                            if (hit < 0) {
+                                // Long press on an empty spot of the grid (not the top strip) → home screen settings.
+                                if (down.position.y + scroll.value - bannerPx < 0) return@awaitEachGesture
+                                var moved = false
+                                val held = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                    while (!moved) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null || !change.pressed || change.isConsumed ||
+                                            (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                                        ) {
+                                            moved = true
+                                        }
+                                    }
+                                } == null
+                                if (held && draggedKey == null) {
+                                    editMode = false
+                                    showSettings = true
+                                }
+                                return@awaitEachGesture
+                            }
                             val itemKey = order[hit]
 
                             // Long press: if the timeout passes without movement and without anyone else consuming the event.
@@ -422,16 +511,7 @@ fun HomeScreen(
                                     }
                                 }
                             } finally {
-                                val target = dropTarget
-                                draggedKey = null
-                                val mergeKey = target?.mergeKey
-                                if (released && mergeKey != null) {
-                                    // If a new folder was created, open it right away so it can be named.
-                                    vm.merge(itemKey, mergeKey)?.let { openFolderKey = it }
-                                } else if (target != null) {
-                                    vm.move(itemKey, target.index)
-                                }
-                                vm.commitOrder()
+                                finishDrag(itemKey, released)
                             }
                         }
                     },
@@ -449,38 +529,55 @@ fun HomeScreen(
                         // The top strip has horizontal pages: 1) weather, prayer, banks 2) market performance.
                         // Its height is fixed at 4 rows; a long page scrolls vertically within itself.
                         Column(modifier = Modifier.onSizeChanged { bannerPx = it.height }) {
-                            HorizontalPager(
-                                state = bannerPager,
-                                modifier = Modifier.height(BANNER_PAGE_HEIGHT),
-                                verticalAlignment = Alignment.Top,
-                            ) { page ->
-                                when (page) {
-                                    0 -> InfoPage(
-                                        vm = vm,
-                                        scroll = infoScroll,
-                                        onRequestLocation = onRequestLocation,
-                                        onBankMenu = { slot, anchor -> bankMenu = slot to anchor },
-                                        onAddBank = { addingBank = true },
-                                        onShowHourly = { showHourly = true },
-                                    )
-                                    else -> PerformanceTable(
-                                        data = vm.markets,
-                                        scroll = tableScroll,
-                                        rowHeight = PRAYER_ROW_HEIGHT,
-                                        onRowTap = { label, bounds -> marketMenu = label to bounds },
-                                        onAdd = { addingMarket = true },
-                                        onLongPress = { vm.refreshMarkets(force = true) },
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 16.dp),
-                                    )
-                                }
+                            val infoShown = vm.showWeather || vm.showPrayer || vm.showBanks
+                            val marketsShown = vm.showMarkets
+                            val openSettings = { showSettings = true }
+                            val info: @Composable (Modifier) -> Unit = { mod ->
+                                InfoPage(
+                                    vm = vm,
+                                    scroll = infoScroll,
+                                    onRequestLocation = onRequestLocation,
+                                    onBankMenu = { slot, anchor -> bankMenu = slot to anchor },
+                                    onAddBank = { addingBank = true },
+                                    onShowHourly = { showHourly = true },
+                                    onSettings = openSettings,
+                                    modifier = mod,
+                                )
                             }
+                            val table: @Composable () -> Unit = {
+                                PerformanceTable(
+                                    data = vm.markets,
+                                    scroll = tableScroll,
+                                    rowHeight = PRAYER_ROW_HEIGHT,
+                                    onRowTap = { label, bounds -> marketMenu = label to bounds },
+                                    onAdd = { addingMarket = true },
+                                    onLongPress = openSettings,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(BANNER_PAGE_HEIGHT)
+                                        .padding(horizontal = 16.dp),
+                                )
+                            }
+                            when {
+                                infoShown && marketsShown -> HorizontalPager(
+                                    state = bannerPager,
+                                    modifier = Modifier.height(BANNER_PAGE_HEIGHT),
+                                    verticalAlignment = Alignment.Top,
+                                ) { page ->
+                                    if (page == 0) info(Modifier.fillMaxSize()) else table()
+                                }
+                                // A single page: no pager; the info page is only as tall as its rows.
+                                infoShown -> info(Modifier.fillMaxWidth().heightIn(max = BANNER_PAGE_HEIGHT))
+                                marketsShown -> table()
+                            }
+                            // Long-pressing the dots also opens the settings. With every row hidden, a single dim
+                            // dot stays as the visible way back.
                             PageDots(
-                                count = bannerPager.pageCount,
-                                current = bannerPager.currentPage,
+                                count = if (infoShown && marketsShown) bannerPager.pageCount else if (!infoShown && !marketsShown) 1 else 0,
+                                current = if (infoShown || marketsShown) bannerPager.currentPage else -1,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .pointerInput(Unit) { detectTapGestures(onLongPress = { openSettings() }) }
                                     .padding(top = 6.dp, bottom = 4.dp),
                             )
                         }
@@ -593,6 +690,18 @@ fun HomeScreen(
                     onMove = { pkg, to -> vm.moveInFolder(folderKey, pkg, to) },
                     onCommit = { vm.commitOrder() },
                     onTakeOut = { vm.removeFromFolder(folderKey, it) },
+                    onDragOut = { pkg, rootPos ->
+                        // The app leaves the folder (placed right after it, or in its place if it was the last one),
+                        // the folder closes, and the drag carries on on the home grid.
+                        menu = null
+                        vm.removeFromFolder(folderKey, pkg)
+                        openFolderKey = null
+                        editMode = true
+                        pointer = rootToGrid(rootPos)
+                        dragStart = pointer
+                        draggedKey = pkg
+                        handoffKey = pkg
+                    },
                     onDismiss = { openFolderKey = null },
                 )
             }
@@ -657,6 +766,7 @@ fun HomeScreen(
         ) {
             HourlyDialog(
                 weather = vm.weather,
+                units = vm.weatherUnits,
                 loading = vm.weatherStatus == WeatherStatus.Loading,
                 onRefresh = { vm.refreshWeather(force = true) },
                 onDismiss = { showHourly = false },
@@ -715,6 +825,14 @@ fun HomeScreen(
                 },
                 onDismiss = { addingMarket = false },
             )
+        }
+
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = fadeIn(tween(MENU_ANIM_MS)),
+            exit = fadeOut(tween(MENU_ANIM_MS)),
+        ) {
+            HomeSettingsDialog(vm = vm, onDismiss = { showSettings = false })
         }
 
         // Threshold settings opened from a bank row.
@@ -943,6 +1061,7 @@ private fun FolderOverlay(
     onMove: (String, Int) -> Unit,
     onCommit: () -> Unit,
     onTakeOut: (String) -> Unit,
+    onDragOut: (pkg: String, rootPosition: Offset) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -965,6 +1084,10 @@ private fun FolderOverlay(
             draggedPkg != null && coords != null && coords.isAttached &&
                 !panelBounds.contains(coords.localToRoot(pointer))
         }
+    }
+    fun pointerOutside(): Boolean {
+        val coords = gridCoords ?: return false
+        return coords.isAttached && !panelBounds.contains(coords.localToRoot(pointer))
     }
 
     fun indexAt(p: Offset): Int {
@@ -1094,9 +1217,30 @@ private fun FolderOverlay(
                                 draggedPkg = pkg
                                 pointer = down.position
                                 var released = false
+                                var handedOff = false
+                                // When the finger has been outside the panel since this time (-1: it's inside).
+                                var outsideSince = -1L
                                 try {
                                     while (true) {
-                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        // While outside, wake up when the delay runs out even if the finger is still.
+                                        val event = if (outsideSince >= 0) {
+                                            val left = DRAG_OUT_DELAY_MS - (SystemClock.uptimeMillis() - outsideSince)
+                                            if (left <= 0) null
+                                            else withTimeoutOrNull(left) { awaitPointerEvent(PointerEventPass.Initial) }
+                                        } else {
+                                            awaitPointerEvent(PointerEventPass.Initial)
+                                        }
+                                        if (event == null) {
+                                            // Outside long enough: close the folder and keep dragging on the home grid.
+                                            val coords = gridCoords
+                                            if (coords != null && coords.isAttached && pointerOutside()) {
+                                                handedOff = true
+                                                onDragOut(pkg, coords.localToRoot(pointer))
+                                                break
+                                            }
+                                            outsideSince = -1L
+                                            continue
+                                        }
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         change.consume()
                                         if (!change.pressed) {
@@ -1111,12 +1255,21 @@ private fun FolderOverlay(
                                             onHideMenu()
                                             onEditModeChange(true)
                                         }
-                                        if (!outside) onMove(pkg, indexAt(pointer))
+                                        if (pointerOutside()) {
+                                            if (outsideSince < 0) outsideSince = SystemClock.uptimeMillis()
+                                        } else {
+                                            outsideSince = -1L
+                                            onMove(pkg, indexAt(pointer))
+                                        }
                                     }
                                 } finally {
-                                    val takeOut = released && outside
+                                    val takeOut = released && pointerOutside()
                                     draggedPkg = null
-                                    if (takeOut) onTakeOut(pkg) else onCommit()
+                                    when {
+                                        handedOff -> Unit
+                                        takeOut -> onTakeOut(pkg)
+                                        else -> onCommit()
+                                    }
                                 }
                             }
                         },
@@ -1618,14 +1771,17 @@ private fun InfoPage(
     onBankMenu: (BankSlot, Rect) -> Unit,
     onAddBank: () -> Unit,
     onShowHourly: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     // Each bank row's on-screen position, so the menu can open next to the row.
     val rowBounds = remember { HashMap<String, Rect>() }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-        WeatherBanner(
+    Column(modifier.verticalScroll(scroll)) {
+        if (vm.showWeather) WeatherBanner(
             weather = vm.weather,
             status = vm.weatherStatus,
-            // Tap: hourly forecast (asks for permission / retries if there's no data). Long press: refresh now.
+            units = vm.weatherUnits,
+            // Tap: hourly forecast (asks for permission / retries if there's no data). Long press: settings.
             onClick = {
                 when {
                     vm.weatherStatus == WeatherStatus.NeedsPermission -> onRequestLocation()
@@ -1633,16 +1789,18 @@ private fun InfoPage(
                     else -> vm.refreshWeather(force = true)
                 }
             },
-            onLongPress = { vm.refreshWeather(force = true) },
+            onLongPress = onSettings,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = BANNER_HEIGHT)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
         )
-        PrayerCountdown(
+        if (vm.showPrayer) PrayerCountdown(
             schedule = vm.prayers,
             needsPermission = vm.weatherStatus == WeatherStatus.NeedsPermission,
+            allTimes = vm.prayerAllTimes,
             onStale = { vm.refreshWeather() },
+            onLongPress = onSettings,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(PRAYER_ROW_HEIGHT)
@@ -1650,7 +1808,7 @@ private fun InfoPage(
         )
         // Each bank on its own row; names share the same width so the balances line up vertically.
         val labelWidth = vm.banks.maxOfOrNull { it.name.length } ?: 0
-        for (slot in vm.banks) {
+        if (vm.showBanks) for (slot in vm.banks) {
             key(slot.name) {
                 BankRow(
                     label = slot.name.padEnd(labelWidth),
@@ -1659,7 +1817,7 @@ private fun InfoPage(
                     hidden = vm.bankHidden,
                     levelOf = { vm.thresholdsFor(slot.name, it.currency).level(it.amount) },
                     onTap = { onBankMenu(slot, rowBounds[slot.name] ?: Rect.Zero) },
-                    onLongPress = { vm.refreshBank(slot, force = true) },
+                    onLongPress = onSettings,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(PRAYER_ROW_HEIGHT)
@@ -1669,7 +1827,7 @@ private fun InfoPage(
             }
         }
         // If no banks are left, this row is the only way to add a new account.
-        if (vm.banks.isEmpty()) {
+        if (vm.showBanks && vm.banks.isEmpty()) {
             BasicText(
                 text = "+ Add bank account",
                 modifier = Modifier
@@ -1992,7 +2150,13 @@ private fun AddMarketDialog(
  * Where the day changes, the day name is shown as a separator. Refreshes if the cache has no hourly data (old version).
  */
 @Composable
-private fun HourlyDialog(weather: Weather?, loading: Boolean, onRefresh: () -> Unit, onDismiss: () -> Unit) {
+private fun HourlyDialog(
+    weather: Weather?,
+    units: WeatherUnits,
+    loading: Boolean,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val hours = weather?.hourly.orEmpty()
     LaunchedEffect(hours.isEmpty()) { if (hours.isEmpty()) onRefresh() }
     val zone = java.time.ZoneId.systemDefault()
@@ -2022,22 +2186,37 @@ private fun HourlyDialog(weather: Weather?, loading: Boolean, onRefresh: () -> U
                 ) {}
                 .padding(20.dp),
         ) {
-            BasicText(
-                text = listOfNotNull(weather?.place, "Hourly").joinToString(" · "),
-                style = TextStyle(fontFamily = LauncherFont, fontWeight = FontWeight.Medium, color = Color.White, fontSize = 18.sp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(
+                    text = listOfNotNull(weather?.place, "Hourly").joinToString(" · "),
+                    modifier = Modifier.weight(1f),
+                    style = TextStyle(fontFamily = LauncherFont, fontWeight = FontWeight.Medium, color = Color.White, fontSize = 18.sp),
+                )
+                // Refresh now (this used to be the weather row's long press, which now opens the settings).
+                BasicText(
+                    text = if (loading) "…" else "↻",
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onRefresh,
+                        )
+                        .padding(horizontal = 6.dp),
+                    style = TextStyle(fontFamily = LauncherFont, color = Color.White, fontSize = 20.sp),
+                )
+            }
             // Column headers
             Row(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                 BasicText("", Modifier.width(56.dp))
                 BasicText("", Modifier.width(34.dp))
                 BasicText("temp", Modifier.weight(1f), style = dim.copy(textAlign = TextAlign.End))
                 BasicText("rain", Modifier.weight(1f), style = dim.copy(textAlign = TextAlign.End))
-                BasicText("km/h", Modifier.weight(1f), style = dim.copy(textAlign = TextAlign.End))
+                BasicText(units.windUnit, Modifier.weight(1f), style = dim.copy(textAlign = TextAlign.End))
                 BasicText("UV", Modifier.weight(0.7f), style = dim.copy(textAlign = TextAlign.End))
             }
             if (hours.isEmpty()) {
                 BasicText(
-                    text = if (loading) "Loading…" else "No hourly data. Long-press the weather row to refresh.",
+                    text = if (loading) "Loading…" else "No hourly data. Tap ↻ to refresh.",
                     modifier = Modifier.padding(vertical = 12.dp),
                     style = dim,
                 )
@@ -2063,7 +2242,7 @@ private fun HourlyDialog(weather: Weather?, loading: Boolean, onRefresh: () -> U
                             Box(Modifier.width(34.dp)) {
                                 WeatherGlyph(code = h.code, isDay = h.isDay, color = Color.White, modifier = Modifier.size(20.dp))
                             }
-                            BasicText("${h.temp}°", Modifier.weight(1f), style = main.copy(textAlign = TextAlign.End))
+                            BasicText("${units.temp(h.temp)}°", Modifier.weight(1f), style = main.copy(textAlign = TextAlign.End))
                             BasicText(
                                 text = "${h.rain}%",
                                 modifier = Modifier.weight(1f),
@@ -2073,7 +2252,7 @@ private fun HourlyDialog(weather: Weather?, loading: Boolean, onRefresh: () -> U
                                     color = if (h.rain >= 50) Color(0xFF6FB6FF) else if (h.rain == 0) Color.White.copy(alpha = 0.4f) else Color.White,
                                 ),
                             )
-                            BasicText("${h.wind}", Modifier.weight(1f), style = main.copy(textAlign = TextAlign.End))
+                            BasicText("${units.wind(h.wind)}", Modifier.weight(1f), style = main.copy(textAlign = TextAlign.End))
                             BasicText(
                                 text = "${h.uv}",
                                 modifier = Modifier.weight(0.7f),
@@ -2084,5 +2263,200 @@ private fun HourlyDialog(weather: Weather?, loading: Boolean, onRefresh: () -> U
                 }
             }
         }
+    }
+}
+
+/**
+ * Home screen settings: which top rows are shown, weather units, prayer calculation method and display, bank
+ * balance masking. Opened by long-pressing a top row, the page dots, or an empty spot on the home screen.
+ */
+@Composable
+private fun HomeSettingsDialog(vm: LauncherViewModel, onDismiss: () -> Unit) {
+    var pickingMethod by remember { mutableStateOf(false) }
+    val dim = TextStyle(fontFamily = LauncherFont, color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            )
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .padding(vertical = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .fillMaxWidth()
+                .background(Color(0xFF202022), RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(28.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {}
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+        ) {
+            BasicText(
+                text = "Home screen",
+                style = TextStyle(fontFamily = LauncherFont, fontWeight = FontWeight.Medium, color = Color.White, fontSize = 18.sp),
+            )
+            SettingsSection("Show")
+            SettingsToggle("Weather", vm.showWeather) { vm.setRowVisible(HomeRow.Weather, !vm.showWeather) }
+            SettingsToggle("Prayer times", vm.showPrayer) { vm.setRowVisible(HomeRow.Prayer, !vm.showPrayer) }
+            SettingsToggle("Bank balances", vm.showBanks) { vm.setRowVisible(HomeRow.Banks, !vm.showBanks) }
+            SettingsToggle("Markets", vm.showMarkets) { vm.setRowVisible(HomeRow.Markets, !vm.showMarkets) }
+
+            SettingsSection("Weather")
+            val units = vm.weatherUnits
+            SettingsChoice("Temperature", if (units.fahrenheit) "°F" else "°C") {
+                vm.changeWeatherUnits(units.copy(fahrenheit = !units.fahrenheit))
+            }
+            SettingsChoice("Wind", units.windUnit) { vm.changeWeatherUnits(units.copy(mph = !units.mph)) }
+
+            SettingsSection("Prayer times")
+            SettingsChoice("Display", if (vm.prayerAllTimes) "all five" else "next only") {
+                vm.changePrayerAllTimes(!vm.prayerAllTimes)
+            }
+            SettingsChoice("Method", prayerMethodName(vm.prayerMethod)) { pickingMethod = !pickingMethod }
+            if (pickingMethod) {
+                Column(
+                    Modifier
+                        .padding(top = 4.dp, bottom = 6.dp)
+                        .fillMaxWidth()
+                        .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
+                        .padding(vertical = 4.dp),
+                ) {
+                    for ((id, name) in PRAYER_METHODS) {
+                        val selected = id == vm.prayerMethod
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    vm.changePrayerMethod(id)
+                                    pickingMethod = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BasicText(
+                                text = if (selected) "✓" else "",
+                                modifier = Modifier.width(22.dp),
+                                style = TextStyle(fontFamily = LauncherFont, color = Color.White, fontSize = 14.sp),
+                            )
+                            BasicText(
+                                text = name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    fontFamily = LauncherFont,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.75f),
+                                    fontSize = 14.sp,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsSection("Banks")
+            SettingsToggle("Hide balances", vm.bankHidden, onClick = vm::toggleBankHidden)
+
+            SettingsSection("Cloud backup")
+            BasicText(
+                text = "Layout, folders and these settings are backed up to the phone's Google account and restored on reinstall. Bank logins are not.",
+                modifier = Modifier.padding(vertical = 6.dp),
+                style = dim.copy(fontSize = 12.sp),
+            )
+            var backupRequested by remember { mutableStateOf(false) }
+            SettingsChoice("Back up now", if (backupRequested) "scheduled" else "") {
+                vm.backupNow()
+                backupRequested = true
+            }
+
+            BasicText(
+                text = "Long-press any top row, the page dots or an empty spot on the home screen to open this again.",
+                modifier = Modifier.padding(top = 16.dp),
+                style = dim.copy(fontSize = 12.sp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(title: String) {
+    Box(
+        modifier = Modifier
+            .padding(top = 16.dp, bottom = 4.dp)
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(Color.White.copy(alpha = 0.12f)),
+    )
+    BasicText(
+        text = title,
+        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+        style = TextStyle(fontFamily = LauncherFont, color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp),
+    )
+}
+
+@Composable
+private fun SettingsToggle(label: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = TextStyle(fontFamily = LauncherFont, color = Color.White, fontSize = 15.sp),
+        )
+        Switch(on = on)
+    }
+}
+
+/** A setting with a value on the right; tapping switches to the next value (or opens a list). */
+@Composable
+private fun SettingsChoice(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = label,
+            style = TextStyle(fontFamily = LauncherFont, color = Color.White, fontSize = 15.sp),
+        )
+        BasicText(
+            text = value,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontFamily = LauncherFont,
+                color = Color.White,
+                fontSize = 14.sp,
+                textAlign = TextAlign.End,
+            ),
+        )
+        BasicText(
+            text = " ›",
+            style = TextStyle(fontFamily = LauncherFont, color = Color.White.copy(alpha = 0.4f), fontSize = 15.sp),
+        )
     }
 }

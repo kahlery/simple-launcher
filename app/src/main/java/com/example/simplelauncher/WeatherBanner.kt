@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -78,6 +79,7 @@ private val bannerText = TextStyle(
 fun WeatherBanner(
     weather: Weather?,
     status: WeatherStatus,
+    units: WeatherUnits,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
@@ -98,10 +100,10 @@ fun WeatherBanner(
             Spacer(Modifier.width(8.dp))
             WrappingParts(
                 parts = listOf(
-                    "${weather.temp}°",
-                    "↑${weather.high}° ↓${weather.low}°",
+                    "${units.temp(weather.temp)}°",
+                    "↑${units.temp(weather.high)}° ↓${units.temp(weather.low)}°",
                     "UV ${weather.uv}",
-                    "${weather.wind} km/h",
+                    "${units.wind(weather.wind)} ${units.windUnit}",
                 ),
                 modifier = Modifier.weight(1f),
             )
@@ -172,14 +174,20 @@ private fun WrappingParts(parts: List<String>, modifier: Modifier = Modifier) {
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-/** Below the weather strip: the next prayer time and the time remaining until it, to the second. */
+/**
+ * Below the weather strip: the next prayer time and the time remaining until it, or ([allTimes]) all five of the
+ * day's times in one row with the next one highlighted. Long press calls [onLongPress] (settings).
+ */
 @Composable
 fun PrayerCountdown(
     schedule: PrayerSchedule?,
     needsPermission: Boolean,
+    allTimes: Boolean,
     onStale: () -> Unit,
+    onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val longPress by rememberUpdatedState(onLongPress)
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -195,8 +203,30 @@ fun PrayerCountdown(
         if (schedule != null && next == null) onStale()
     }
 
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (next != null) {
+    Row(
+        modifier = modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { longPress() }) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (next != null && allTimes) {
+            // The day of the next prayer: today until Isha, then tomorrow's five.
+            val zone = ZoneId.systemDefault()
+            val day = Instant.ofEpochMilli(next.at).atZone(zone).toLocalDate()
+            val dayTimes = schedule?.times.orEmpty().filter { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == day }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                for (t in dayTimes) {
+                    val color = when {
+                        t == next -> Color.White
+                        t.at <= now -> Color.White.copy(alpha = 0.4f)
+                        else -> Color.White.copy(alpha = 0.7f)
+                    }
+                    BasicText(
+                        text = "${t.name.first()} " + Instant.ofEpochMilli(t.at).atZone(zone).format(clockFormat),
+                        maxLines = 1,
+                        style = bannerText.copy(color = color),
+                    )
+                }
+            }
+        } else if (next != null) {
             val time = Instant.ofEpochMilli(next.at).atZone(ZoneId.systemDefault()).format(clockFormat)
             BasicText(
                 text = "${next.name} $time",

@@ -82,7 +82,7 @@ private class Series(val points: List<Pair<LocalDate, Double>>, val latest: Doub
  * Fetches market and inflation data and computes 1–36 month performance. Key-free
  * sources: Yahoo Finance (prices), Eurostat (DE/TR HICP), FRED (US CPI).
  */
-class MarketRepository(context: Context) {
+class MarketRepository(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("markets", Context.MODE_PRIVATE)
 
@@ -119,6 +119,7 @@ class MarketRepository(context: Context) {
             },
         )
         prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
+        LauncherBackupAgent.changed(context)
     }
 
     /** Built-in rows removed from the list (inflation, gold, FX rates…); they can be re-added under "Add". */

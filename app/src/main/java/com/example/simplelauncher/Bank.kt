@@ -295,6 +295,7 @@ class BankRepository(private val context: Context, val bank: String) {
         fun saveBankList(context: Context, banks: List<String>) {
             context.getSharedPreferences("bank_list", Context.MODE_PRIVATE)
                 .edit().putString("list", banks.joinToString("\n")).apply()
+            LauncherBackupAgent.changed(context)
         }
         private const val API = "https://api.enablebanking.com"
         // N26, Revolut and Wise accept at most 180 days; one day of margin so clock skew doesn't exceed the limit.

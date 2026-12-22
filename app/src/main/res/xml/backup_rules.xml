@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only used by full (auto) backup, which this app does not use (fullBackupOnly=false + a key/value BackupAgent).
+     Kept as a safety net: bank secrets, cached weather/prayer data (with location) and permission flags are never backed up. -->
+<full-backup-content>
+    <include domain="sharedpref" path="layout.xml" />
+    <include domain="sharedpref" path="home_settings.xml" />
+    <include domain="sharedpref" path="markets.xml" />
+    <include domain="sharedpref" path="bank_list.xml" />
+    <include domain="sharedpref" path="bank_thresholds.xml" />
+</full-backup-content>

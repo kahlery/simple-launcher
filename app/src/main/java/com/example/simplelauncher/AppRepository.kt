@@ -118,6 +118,7 @@ class AppRepository(private val context: Context) {
         val arr = JSONArray()
         records.forEach { arr.put(JSONObject().put("pkg", it.pkg).put("id", it.id).put("label", it.label)) }
         prefs.edit().putString(KEY_SHORTCUTS, arr.toString()).apply()
+        LauncherBackupAgent.changed(context)
     }
 
     private fun iconFile(key: String) =
@@ -307,6 +308,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_ORDER, order.joinToString("\n"))
             .putString(KEY_FOLDERS, json.toString())
             .apply()
+        LauncherBackupAgent.changed(context)
     }
 
     fun register(callback: LauncherApps.Callback) {

@@ -27,6 +27,75 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val weatherRepo = WeatherRepository(application)
     private val prayerRepo = PrayerRepository(application)
     private val bankHiddenPrefs = BankRepository.hiddenPrefs(application)
+    private val homePrefs = application.getSharedPreferences("home_settings", android.content.Context.MODE_PRIVATE)
+
+    /** Which of the top rows are shown (long-press a row, or an empty spot on the home screen, for the settings). */
+    var showWeather by mutableStateOf(homePrefs.getBoolean(KEY_SHOW_WEATHER, true))
+        private set
+    var showPrayer by mutableStateOf(homePrefs.getBoolean(KEY_SHOW_PRAYER, false))
+        private set
+    var showBanks by mutableStateOf(homePrefs.getBoolean(KEY_SHOW_BANKS, true))
+        private set
+    var showMarkets by mutableStateOf(homePrefs.getBoolean(KEY_SHOW_MARKETS, true))
+        private set
+
+    /** Prayer row: all five of the day's times instead of only the next one with a countdown. */
+    var prayerAllTimes by mutableStateOf(homePrefs.getBoolean(KEY_PRAYER_ALL, false))
+        private set
+
+    var weatherUnits by mutableStateOf(
+        WeatherUnits(
+            fahrenheit = homePrefs.getBoolean(KEY_FAHRENHEIT, false),
+            mph = homePrefs.getBoolean(KEY_MPH, false),
+        ),
+    )
+        private set
+
+    var prayerMethod by mutableIntStateOf(prayerRepo.method)
+        private set
+
+    fun setRowVisible(row: HomeRow, visible: Boolean) {
+        val key = when (row) {
+            HomeRow.Weather -> KEY_SHOW_WEATHER.also { showWeather = visible }
+            HomeRow.Prayer -> KEY_SHOW_PRAYER.also { showPrayer = visible }
+            HomeRow.Banks -> KEY_SHOW_BANKS.also { showBanks = visible }
+            HomeRow.Markets -> KEY_SHOW_MARKETS.also { showMarkets = visible }
+        }
+        homePrefs.edit().putBoolean(key, visible).apply()
+        LauncherBackupAgent.changed(getApplication())
+        // Hidden rows aren't refreshed; catch up as soon as one is shown again (each refresh still throttles itself).
+        if (visible) {
+            when (row) {
+                HomeRow.Weather, HomeRow.Prayer -> refreshWeather()
+                HomeRow.Banks -> refreshBank()
+                HomeRow.Markets -> refreshMarkets()
+            }
+        }
+    }
+
+    fun changePrayerAllTimes(all: Boolean) {
+        prayerAllTimes = all
+        homePrefs.edit().putBoolean(KEY_PRAYER_ALL, all).apply()
+        LauncherBackupAgent.changed(getApplication())
+    }
+
+    fun changeWeatherUnits(units: WeatherUnits) {
+        weatherUnits = units
+        homePrefs.edit().putBoolean(KEY_FAHRENHEIT, units.fahrenheit).putBoolean(KEY_MPH, units.mph).apply()
+        LauncherBackupAgent.changed(getApplication())
+    }
+
+    /** Switches the calculation method: the old times are dropped and refetched right away. */
+    fun changePrayerMethod(method: Int) {
+        if (method == prayerMethod) return
+        prayerRepo.method = method
+        prayerMethod = method
+        prayers = null
+        // A fetch in flight would still use the old method; restart it.
+        weatherJob?.cancel()
+        weatherJob = null
+        refreshWeather()
+    }
 
     /**
      * Home screen order: a flat list (package name or folder key).
@@ -52,6 +121,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Refreshes market data at most once every [MARKET_TTL_MS]; [force] means the user asked for it. */
     fun refreshMarkets(force: Boolean = false) {
+        if (!showMarkets) return
         if (marketJob?.isActive == true) return
         val last = markets
         if (!force && last != null && System.currentTimeMillis() - last.fetchedAt < MARKET_TTL_MS) return
@@ -106,7 +176,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    var prayers by mutableStateOf(prayerRepo.cached())
+    var prayers by mutableStateOf(prayerRepo.cached()?.takeIf { it.method == prayerRepo.method })
         private set
 
     /** Banks shown stacked on the home screen; can be added and removed from the menu. */
@@ -114,7 +184,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         BankRepository.loadBankList(application).forEach { add(newSlot(it)) }
     }
 
-    var bankHidden by mutableStateOf(bankHiddenPrefs.getBoolean(BankRepository.KEY_HIDDEN, false))
+    // Stored with the home settings (synced); the old copy in the "bank" file (not synced) is the fallback.
+    var bankHidden by mutableStateOf(
+        homePrefs.getBoolean(KEY_BANK_HIDDEN, bankHiddenPrefs.getBoolean(BankRepository.KEY_HIDDEN, false)),
+    )
         private set
 
     var apps by mutableStateOf<Map<String, AppEntry>>(emptyMap())
@@ -349,6 +422,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * recent enough and the prayer times are for today. If the location changed, prayer times are refetched.
      */
     fun refreshWeather(force: Boolean = false) {
+        // Hidden rows: no location lookup and no network.
+        val wantWeather = showWeather
+        val wantPrayer = showPrayer
+        if (!wantWeather && !wantPrayer) return
         if (!locationSource.hasPermission()) {
             weatherStatus = WeatherStatus.NeedsPermission
             return
@@ -356,10 +433,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (weatherJob?.isActive == true) return
         val now = System.currentTimeMillis()
         val last = weather
-        val weatherFresh = !force && last != null && now - last.fetchedAt < WEATHER_TTL_MS
+        val weatherFresh = !wantWeather || (!force && last != null && now - last.fetchedAt < WEATHER_TTL_MS)
         val schedule = prayers
-        val prayersFresh = !force && schedule != null &&
-            schedule.day == LocalDate.now().toString() && schedule.next(now) != null
+        val prayersFresh = !wantPrayer || (
+            !force && schedule != null && schedule.method == prayerMethod &&
+                schedule.day == LocalDate.now().toString() && schedule.next(now) != null
+            )
         if (weatherFresh && prayersFresh) {
             weatherStatus = WeatherStatus.Ok
             return
@@ -381,12 +460,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     WeatherStatus.Failed
                 }
             }
+            if (!wantPrayer) return@launch
             val current = prayers
+            val method = prayerMethod
             if (force || current == null || !prayerRepo.isFresh(current, loc) ||
                 current.next(System.currentTimeMillis()) == null
             ) {
                 try {
-                    prayers = prayerRepo.fetch(loc)
+                    val fetched = prayerRepo.fetch(loc, method)
+                    if (method == prayerMethod) prayers = fetched
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -403,6 +485,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * doesn't count against the bank's limit.
      */
     fun refreshBank(force: Boolean = false) {
+        if (!showBanks) return
         banks.forEach { refreshBank(it, force) }
     }
 
@@ -503,9 +586,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return repo.availableBanks().filterNot { it in added }
     }
 
+    /** Asks the system to upload the synced settings and layout to the Google account soon. */
+    fun backupNow() = LauncherBackupAgent.changed(getApplication())
+
     fun toggleBankHidden() {
         bankHidden = !bankHidden
         bankHiddenPrefs.edit().putBoolean(BankRepository.KEY_HIDDEN, bankHidden).apply()
+        homePrefs.edit().putBoolean(KEY_BANK_HIDDEN, bankHidden).apply()
+        LauncherBackupAgent.changed(getApplication())
     }
 
     private val thresholdPrefs = application.getSharedPreferences("bank_thresholds", android.content.Context.MODE_PRIVATE)
@@ -526,6 +614,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (value.isEmpty) {
             thresholds.remove(key)
             thresholdPrefs.edit().remove(key).apply()
+            LauncherBackupAgent.changed(getApplication())
             return
         }
         thresholds[key] = value
@@ -534,6 +623,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         value.yellow?.let { json.put("yellow", it.toPlainString()) }
         value.green?.let { json.put("green", it.toPlainString()) }
         thresholdPrefs.edit().putString(key, json.toString()).apply()
+        LauncherBackupAgent.changed(getApplication())
     }
 
     private fun save() {
@@ -552,12 +642,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private companion object {
         const val TAG = "SimpleLauncher"
+        const val KEY_SHOW_WEATHER = "showWeather"
+        const val KEY_SHOW_PRAYER = "showPrayer"
+        const val KEY_SHOW_BANKS = "showBanks"
+        const val KEY_SHOW_MARKETS = "showMarkets"
+        const val KEY_PRAYER_ALL = "prayerAllTimes"
+        const val KEY_FAHRENHEIT = "fahrenheit"
+        const val KEY_MPH = "mph"
+        const val KEY_BANK_HIDDEN = "bankHidden"
         const val DEFAULT_FOLDER_NAME = "Folder"
         const val WEATHER_TTL_MS = 20 * 60 * 1000L
         const val BANK_TTL_MS = 6 * 60 * 60 * 1000L
         const val MARKET_TTL_MS = 3 * 60 * 60 * 1000L
     }
 }
+
+/** The rows at the top of the home screen that can be hidden. */
+enum class HomeRow { Weather, Prayer, Banks, Markets }
 
 /** State of a bank row on the home screen. */
 class BankSlot(val repo: BankRepository) {

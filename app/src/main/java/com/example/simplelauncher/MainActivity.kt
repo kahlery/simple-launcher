@@ -39,8 +39,10 @@ class MainActivity : ComponentActivity() {
                 onConnectBank = ::connectBank,
             )
         }
-        // Ask for location permission once on first launch, for the weather.
-        if (savedInstanceState == null && !uiPrefs.getBoolean(KEY_ASKED_LOCATION, false)) {
+        // Ask for location permission once on first launch, for the weather and prayer times (unless both are hidden).
+        if (savedInstanceState == null && !uiPrefs.getBoolean(KEY_ASKED_LOCATION, false) &&
+            (vm.showWeather || vm.showPrayer)
+        ) {
             requestLocation()
         }
     }

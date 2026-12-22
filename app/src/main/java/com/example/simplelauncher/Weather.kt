@@ -44,6 +44,14 @@ data class HourForecast(
 
 enum class WeatherStatus { Loading, Ok, Failed, NeedsPermission }
 
+/** Display units; data is always fetched and cached in °C and km/h and converted only when shown. */
+@Immutable
+data class WeatherUnits(val fahrenheit: Boolean = false, val mph: Boolean = false) {
+    fun temp(celsius: Int): Int = if (fahrenheit) (celsius * 9.0 / 5 + 32).roundToInt() else celsius
+    fun wind(kmh: Int): Int = if (mph) (kmh / 1.609344).roundToInt() else kmh
+    val windUnit: String get() = if (mph) "mph" else "km/h"
+}
+
 /**
  * Fetches the current weather for the given location from Open-Meteo (no API key needed).
  * The last result is stored so it can be shown as soon as the home screen opens.

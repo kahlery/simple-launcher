@@ -19,7 +19,11 @@
     </queries>
 
     <application
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:backupAgent=".LauncherBackupAgent"
+        android:fullBackupOnly="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="Launcher"
         android:theme="@style/Theme.SimpleLauncher">
 
